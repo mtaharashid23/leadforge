@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: leadforge
+          POSTGRES_PASSWORD: leadforge_dev
+          POSTGRES_DB: leadforge_test
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U leadforge -d leadforge_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Postgres extensions
+        run: |
+          PGPASSWORD=leadforge_dev psql -h 127.0.0.1 -p 5433 -U leadforge -d leadforge_test \
+            -c "CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_pgsql, pgsql, mbstring, intl
+          coverage: none
+
+      - name: Composer install
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Laravel tests
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test
+
+      - name: Migrate test DB for Python tests
+        run: php artisan migrate:fresh --force
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5433"
+          DB_DATABASE: leadforge_test
+          DB_USERNAME: leadforge
+          DB_PASSWORD: leadforge_dev
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python worker tests
+        working-directory: workers
+        run: |
+          pip install -e ".[dev]"
+          pytest -q
+        env:
+          TEST_DATABASE_URL: postgresql://leadforge:leadforge_dev@127.0.0.1:5433/leadforge_test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Frontend build
+        run: |
+          npm ci
+          npm run build

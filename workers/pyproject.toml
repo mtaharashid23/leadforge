@@ -1,0 +1,24 @@
+[project]
+name = "leadforge"
+version = "0.1.0"
+description = "LeadForge Python workers: job runner, connectors, enrichment"
+requires-python = ">=3.12"
+dependencies = [
+    "psycopg[binary]>=3.2,<4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+leadforge-worker = "leadforge.runner.main:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["leadforge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

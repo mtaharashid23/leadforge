@@ -1,0 +1,17 @@
+{
+  "$comment": "Laravel <-> Python worker contract (spec §12). Tables: searches, worker_jobs (Laravel migrations own the DDL). Keep in sync with app/Actions/CreateSearch.php and workers/leadforge/jobs/.",
+  "statuses": {
+    "worker_jobs": ["queued", "running", "done", "failed", "dead"],
+    "searches": ["queued", "running", "done", "failed", "cancelled"]
+  },
+  "job_types": {
+    "demo.count": {
+      "description": "Phase 0 end-to-end demo: counts to `steps`, reporting progress each step.",
+      "payload": {
+        "search_id": { "type": "integer" },
+        "steps": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "step_seconds": { "type": "number", "minimum": 0, "maximum": 5 }
+      }
+    }
+  }
+}

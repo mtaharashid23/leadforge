@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0a0a0d">
+    <title>Offline · LeadForge</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <style>
+        :root { color-scheme: dark; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #0a0a0d; color: #ececee;
+            font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+        .tray { padding: 6px; border-radius: 28px; background: rgb(255 255 255 / 0.03); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07); max-width: 380px; width: 100%; }
+        .core { border-radius: 22px; background: #121216; padding: 32px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06); }
+        h1 { margin: 20px 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+        p { margin: 0; color: #8b8b94; }
+        button { margin-top: 24px; width: 100%; height: 44px; border: 0; border-radius: 999px; background: #e47c47; color: #0c0c0f; font: inherit; font-weight: 600; cursor: pointer; }
+        button:hover { background: #eca275; }
+        button:focus-visible { outline: 2px solid #e47c47; outline-offset: 3px; }
+    </style>
+</head>
+<body>
+    <main class="tray">
+        <div class="core">
+            <img src="/favicon.svg" width="40" height="40" alt="LeadForge">
+            <h1>You're offline</h1>
+            <p>LeadForge needs a connection to load live leads and job progress. Check your network, then try again.</p>
+            <button type="button" onclick="location.reload()">Try again</button>
+        </div>
+    </main>
+</body>
+</html>
