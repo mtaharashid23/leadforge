@@ -1,5 +1,5 @@
 <script setup>
-import { PhCrown, PhDownloadSimple, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPaperPlaneTilt, PhPhone, PhSealCheck, PhSparkle, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
+import { PhCrown, PhDownloadSimple, PhLightning, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPaperPlaneTilt, PhPhone, PhSealCheck, PhSparkle, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
 import { useToast } from 'primevue/usetoast';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
@@ -7,6 +7,7 @@ import Select from 'primevue/select';
 import { computed, reactive, ref, watch } from 'vue';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
+import SignalBadges from './SignalBadges.vue';
 import FeedbackButtons from './FeedbackButtons.vue';
 import LeadDrawer from './LeadDrawer.vue';
 import VerdictBadge from './VerdictBadge.vue';
@@ -47,7 +48,7 @@ const error = ref('');
 const openId = ref(null);
 
 const BOOLS = ['has_email', 'deliverable_email', 'has_phone', 'verified_phone', 'has_whatsapp', 'has_website'];
-const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), new_only: false, min_rating: false, top_tier: false, q: '', sort: '-score' });
+const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), new_only: false, has_signal: false, min_rating: false, top_tier: false, q: '', sort: '-score' });
 const SORTS = [
     { label: 'Best score', value: '-score' },
     { label: 'Highest rated', value: '-rating' },
@@ -56,6 +57,7 @@ const SORTS = [
 ];
 const chips = [
     { key: 'top_tier', label: 'Top leads', icon: PhCrown },
+    { key: 'has_signal', label: 'Buying signal', icon: PhLightning },
     { key: 'has_email', label: 'Email', icon: PhEnvelopeSimple },
     { key: 'deliverable_email', label: 'Deliverable email', icon: PhSealCheck },
     { key: 'has_phone', label: 'Phone', icon: PhPhone },
@@ -71,6 +73,7 @@ const params = computed(() => {
     if (filters.min_rating) p.min_rating = 4;
     if (filters.top_tier) p.tier = ['strong', 'promising'];
     if (filters.new_only) p.new_only = 1;
+    if (filters.has_signal) p.signal = 'any';
     if (filters.q.trim()) p.q = filters.q.trim();
     return p;
 });
@@ -106,7 +109,7 @@ watch(() => filters.q, () => {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => ((page.value = 1), load()), 350);
 });
-watch(() => [filters.sort, filters.min_rating, filters.top_tier, filters.new_only, ...BOOLS.map((k) => filters[k])], () => {
+watch(() => [filters.sort, filters.min_rating, filters.top_tier, filters.new_only, filters.has_signal, ...BOOLS.map((k) => filters[k])], () => {
     page.value = 1;
     load();
 });
@@ -198,6 +201,7 @@ const anyFilter = computed(() => visibleChips.value.some((c) => filters[c.key]) 
                             </span>
                         </div>
                         <p class="truncate text-xs text-surface-500">{{ r.category || '—' }}<span v-if="r.rating"> · ★ {{ r.rating }}</span></p>
+                        <SignalBadges v-if="r.signal_kinds?.length" :kinds="r.signal_kinds" />
                         <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-600 dark:text-surface-300">
                             <span v-if="contactsOf(r).email" class="flex min-w-0 items-center gap-1"><PhEnvelopeSimple :size="13" weight="light" class="shrink-0" /> <span class="truncate">{{ contactsOf(r).email }}</span> <VerdictBadge :verdict="r.email_verdict" compact /></span>
                             <span v-if="r.phone" class="flex items-center gap-1"><PhPhone :size="13" weight="light" /> {{ r.phone }} <VerdictBadge v-if="r.phone_verdict === 'verified'" verdict="verified" compact /></span>
@@ -228,6 +232,7 @@ const anyFilter = computed(() => visibleChips.value.some((c) => filters[c.key]) 
                         <template #body="{ data }">
                             <button type="button" class="text-left font-medium leading-snug hover:text-primary-600 focus-visible:text-primary-600 dark:hover:text-primary-300" @click.stop="openId = data.id">{{ data.name }}</button>
                             <p class="mt-0.5 truncate text-xs text-surface-500" style="max-width: 22rem">{{ data.category || '—' }}<span v-if="data.address"> · {{ data.address }}</span></p>
+                            <SignalBadges v-if="data.signal_kinds?.length" :kinds="data.signal_kinds" class="mt-1" />
                         </template>
                     </Column>
                     <Column header="Contact" style="min-width: 13rem">

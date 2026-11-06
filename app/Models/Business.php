@@ -52,6 +52,12 @@ class Business extends Model
         return $this->hasMany(BusinessContact::class);
     }
 
+    /** Newest first; undated last. */
+    public function signals(): HasMany
+    {
+        return $this->hasMany(BusinessSignal::class)->orderByRaw('observed_at DESC NULLS LAST')->orderByDesc('id');
+    }
+
     public function sourceRecords(): BelongsToMany
     {
         return $this->belongsToMany(SourceRecord::class, 'business_sources');

@@ -1,14 +1,17 @@
 """Lead score v1 (spec §10 + §23.1): five dimensions rated 0–5, weighted, renormalised over the
 dimensions we could actually measure. `confidence` = share of weight measured; below 0.6 the tier is
-provisional. Timing/intent signals arrive in Phase 3/4, so timing is "unknown" for now."""
+provisional. Timing comes from dated buying signals (Phase 4): only signals from the last 120 days score,
+so an old or undated one never ranks a lead below one with no signal at all."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 from leadforge.common.terms import FILLER
+from leadforge.signals import TIMING_KINDS
 
 MODEL_VERSION = "v2"
 WEIGHTS = {"fit": 25, "need": 25, "timing": 20, "reach": 15, "size": 15}
@@ -129,8 +132,30 @@ def _size(biz: dict) -> tuple[int | None, str]:
     return None, "no size signal"
 
 
+def _timing(signals: list[dict] | None, now: datetime | None) -> tuple[int | None, str]:
+    """Spec §10 age decay: <= 14 days 5, <= 45 days 4, <= 120 days 3. Older or undated: evidence only."""
+    timing = [s for s in signals or [] if s["kind"] in TIMING_KINDS]
+    if not timing:
+        return None, "no buying signal found yet"
+    now = now or datetime.now(timezone.utc)
+    best: tuple[int, str] | None = None
+    for s in timing:
+        at = s.get("observed_at")
+        if at is None:
+            continue
+        days = max(0, (now - at).days)
+        value = 5 if days <= 14 else 4 if days <= 45 else 3 if days <= 120 else None
+        if value and (best is None or value > best[0]):
+            best = (value, f"{s['summary']} ({days} days ago)")
+    if best:
+        return best
+    undated = any(s.get("observed_at") is None for s in timing)
+    return None, f"{timing[0]['summary']} ({'undated' if undated else 'not recent'}, not scored)"
+
+
 def score(biz: dict[str, Any], contacts: list[dict[str, Any]], keywords: list[str], *,
-          need_signals: list[str] | None = None, exclusion: str | None = None) -> ScoreResult:
+          need_signals: list[str] | None = None, exclusion: str | None = None,
+          signals: list[dict] | None = None, now: datetime | None = None) -> ScoreResult:
     """`need_signals` comes from the search's niche profile; None keeps the default (website problems)."""
     need = _need(biz) if need_signals is None else _need_from_signals(biz, contacts, need_signals)
     fit = _fit(biz, keywords, exclusion)
@@ -138,7 +163,7 @@ def score(biz: dict[str, Any], contacts: list[dict[str, Any]], keywords: list[st
     if not exclusion and isinstance(ai.get("fit"), int) and (fit[0] is None or fit[0] < 5):
         fit = (ai["fit"], f"AI: {ai.get('reason', '')}".strip())  # rules were unsure; the AI read the business
     dims: dict[str, tuple[int | None, str]] = {
-        "fit": fit, "need": need, "timing": (None, "intent signals arrive in Phase 4"),
+        "fit": fit, "need": need, "timing": _timing(signals, now),
         "reach": _reach(biz, contacts), "size": _size(biz),
     }
     parts = {k: v[0] for k, v in dims.items()}

@@ -7,6 +7,7 @@ from typing import Any
 
 import psycopg
 
+from leadforge import signals
 from leadforge.resolve import normalize
 from leadforge.scoring import learn
 from leadforge.scoring.score import MODEL_VERSION, TIERS, score
@@ -147,7 +148,8 @@ def rescore(conn: psycopg.Connection, business_id: int, keywords_or_params, regi
                      (phone_verdict, business_id, biz["phone_e164"], phone_verdict))
     biz = {**biz, "phone_verdict": phone_verdict}
     result = score(biz, contacts, keywords, need_signals=profiles.need_signals(params),
-                   exclusion=profiles.excluded(biz.get("name"), biz.get("categories"), params))
+                   exclusion=profiles.excluded(biz.get("name"), biz.get("categories"), params),
+                   signals=signals.for_business(conn, business_id))
     learned = None
     model = learn.model_for(conn, biz["workspace_id"], profiles.profile(params).get("id"))
     if model:

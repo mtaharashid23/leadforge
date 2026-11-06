@@ -51,6 +51,11 @@ class LeadResource extends JsonResource
                 'origin' => $c->origin, 'seen_in' => $c->seen_in ?? [], 'verdict' => $c->verdict, 'confidence' => $c->confidence,
                 'verdict_reason' => $c->verify_detail['reason'] ?? null, 'verified_at' => $c->verified_at?->toIso8601String(),
             ])->values()),
+            'signal_kinds' => $this->whenLoaded('signals', fn () => $this->signals->pluck('kind')->unique()->values()),
+            'signals' => $this->when($request->routeIs('leads.show') && $this->relationLoaded('signals'), fn () => $this->signals->map(fn ($s) => [
+                'kind' => $s->kind, 'source' => $s->source, 'summary' => $s->summary, 'evidence_url' => $s->evidence_url,
+                'observed_at' => $s->observed_at?->toIso8601String(), 'detected_at' => $s->detected_at?->toIso8601String(), 'data' => $s->data,
+            ])->values()),
             'sources' => $this->whenLoaded('sourceRecords', fn () => $this->sourceRecords->pluck('source')->unique()->values()),
             'provenance' => $this->when($request->routeIs('leads.show'), $this->provenance),
             'first_seen_at' => $this->first_seen_at?->toIso8601String(),

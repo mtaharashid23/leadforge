@@ -7,6 +7,7 @@ use App\Models\SuppressionEntry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\CreatesLeads;
 use Tests\Concerns\CreatesWorkspaceUsers;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class LeadApiTest extends TestCase
@@ -30,6 +31,33 @@ class LeadApiTest extends TestCase
         $this->actingAs($user)->spa()->getJson("/api/v1/searches/{$search->id}/leads?min_rating=4.5")
             ->assertJsonCount(1, 'data');
         $this->actingAs($user)->spa()->getJson("/api/v1/searches/{$search->id}/leads?sort=bogus")->assertStatus(422);
+    }
+
+    public function test_signals_are_listed_with_evidence_and_filterable(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $hiring = $this->makeBusiness($search, ['name' => 'Hiring Co', 'score' => 70]);
+        $quiet = $this->makeBusiness($search, ['name' => 'Quiet Co', 'score' => 90]);
+        DB::table('business_signals')->insert([
+            ['workspace_id' => $search->workspace_id, 'business_id' => $hiring->id, 'kind' => 'hiring', 'source' => 'site',
+                'evidence_key' => 'k1', 'observed_at' => now()->subDays(3), 'evidence_url' => 'https://hiring.pk/careers',
+                'summary' => 'Hiring: machine operator', 'data' => '{"title":"Machine operator"}'],
+            ['workspace_id' => $search->workspace_id, 'business_id' => $hiring->id, 'kind' => 'new_domain', 'source' => 'rdap',
+                'evidence_key' => 'hiring.pk', 'observed_at' => null, 'evidence_url' => null, 'summary' => 'Domain registered recently', 'data' => '{}'],
+        ]);
+        $api = $this->actingAs($owner)->spa();
+
+        $api->getJson("/api/v1/searches/{$search->id}/leads?signal=hiring")->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Hiring Co')->assertJsonPath('data.0.signal_kinds', ['hiring', 'new_domain']);
+        $api->getJson("/api/v1/searches/{$search->id}/leads?signal=any")->assertOk()->assertJsonCount(1, 'data');
+        $api->getJson("/api/v1/searches/{$search->id}/leads?signal=bogus")->assertStatus(422);
+        $api->getJson("/api/v1/searches/{$search->id}/leads")->assertJsonPath('data.0.name', 'Quiet Co')->assertJsonPath('data.0.signal_kinds', []);
+
+        $show = $api->getJson("/api/v1/leads/{$hiring->id}")->assertOk();
+        $show->assertJsonPath('data.signals.0.kind', 'hiring')->assertJsonPath('data.signals.0.evidence_url', 'https://hiring.pk/careers')
+            ->assertJsonPath('data.signals.1.observed_at', null);
+        $this->assertSame($quiet->id, $quiet->id);
     }
 
     public function test_leads_are_tenant_scoped(): void

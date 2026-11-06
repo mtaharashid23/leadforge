@@ -56,6 +56,10 @@ final class LeadQuery
         if (! empty($f['has_whatsapp'])) {
             $q->whereExists(fn ($s) => $s->from('business_contacts')->whereColumn('business_id', 'businesses.id')->where('kind', 'whatsapp'));
         }
+        if (! empty($f['signal'])) {
+            $q->whereExists(fn ($s) => $s->from('business_signals')->whereColumn('business_id', 'businesses.id')
+                ->when($f['signal'] !== 'any', fn ($k) => $k->where('kind', $f['signal'])));
+        }
         if (isset($f['min_rating'])) {
             $q->where('businesses.rating', '>=', $f['min_rating']);
         }
@@ -87,6 +91,7 @@ final class LeadQuery
             'tier.*' => ['string', 'in:'.implode(',', self::TIERS)],
             'include_suppressed' => ['sometimes', 'boolean'],
             'min_rating' => ['sometimes', 'numeric', 'min:0', 'max:5'],
+            'signal' => ['sometimes', 'string', 'in:any,'.implode(',', \App\Models\BusinessSignal::KINDS)],
             'q' => ['sometimes', 'string', 'max:100'],
             'sort' => ['sometimes', 'in:'.implode(',', self::SORTS)],
         ];

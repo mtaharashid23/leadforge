@@ -25,7 +25,7 @@ class LeadController extends Controller
         $filters = $request->validate(LeadQuery::rules());
 
         $leads = LeadQuery::for($search, $filters)
-            ->with(['contacts', 'sourceRecords:id,source', 'feedback'])
+            ->with(['contacts', 'sourceRecords:id,source', 'feedback', 'signals:id,business_id,kind,observed_at'])
             ->paginate(50);
 
         return LeadResource::collection($leads);
@@ -33,7 +33,7 @@ class LeadController extends Controller
 
     public function show(Request $request, int $lead): LeadResource
     {
-        return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source', 'feedback']));
+        return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source', 'feedback', 'signals']));
     }
 
     /**

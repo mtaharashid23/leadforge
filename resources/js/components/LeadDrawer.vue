@@ -9,6 +9,7 @@ import { useToast } from 'primevue/usetoast';
 import { computed, ref, watch } from 'vue';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
+import { signalOf } from '../data/signals';
 import FeedbackButtons from './FeedbackButtons.vue';
 import VerdictBadge from './VerdictBadge.vue';
 
@@ -134,6 +135,19 @@ const TECH_CAT = { cms: 'CMS', builder: 'Site builder', ecommerce: 'Shop', analy
 const provenance = computed(() => Object.entries(lead.value?.provenance ?? {}).filter(([k]) => ['name', 'phone_e164', 'email', 'website', 'address', 'rating'].includes(k)));
 const fieldLabel = { name: 'Name', phone_e164: 'Phone', email: 'Email', website: 'Website', address: 'Address', rating: 'Rating' };
 const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+// "3 days ago" for recent signals, the date for older ones; undated signals say so (they do not score).
+const signalWhen = (iso) => {
+    if (!iso) return 'undated';
+    const days = Math.floor((Date.now() - new Date(iso)) / 86400000);
+    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days <= 60 ? `${days} days ago` : date(iso);
+};
+const signalHost = (url) => {
+    try {
+        return new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+        return '';
+    }
+};
 
 async function copy(value) {
     try {
@@ -224,6 +238,28 @@ async function run(action) {
                                 </div>
                             </li>
                         </ul>
+                    </div>
+
+                    <!-- Buying signals (Timing) -->
+                    <div class="space-y-2">
+                        <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">Buying signals</h3>
+                        <ul v-if="lead.signals?.length" class="divide-y divide-black/5 rounded-2xl ring-1 ring-black/5 dark:divide-white/5 dark:ring-white/[0.07]">
+                            <li v-for="(sg, i) in lead.signals" :key="i" class="flex items-start gap-3 px-4 py-3">
+                                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" :class="signalOf(sg.kind).tone">
+                                    <component :is="signalOf(sg.kind).icon" :size="15" weight="bold" aria-hidden="true" />
+                                </span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-sm leading-snug [overflow-wrap:anywhere]">{{ sg.summary }}</p>
+                                    <p class="mt-0.5 text-[11px] text-surface-500">
+                                        {{ signalOf(sg.kind).label }} · {{ signalWhen(sg.observed_at) }} · found {{ date(sg.detected_at) }}
+                                        <template v-if="sg.evidence_url"> · <a :href="sg.evidence_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">{{ signalHost(sg.evidence_url) || 'source' }} <PhArrowSquareOut :size="11" weight="bold" /></a></template>
+                                    </p>
+                                </div>
+                            </li>
+                        </ul>
+                        <p v-else class="rounded-2xl bg-black/[0.03] px-4 py-3 text-xs leading-relaxed text-surface-500 dark:bg-white/[0.03]">
+                            No buying signal found yet. Hiring posts, new listings, new websites and website changes show up here with a link to the evidence.
+                        </p>
                     </div>
 
                     <div v-if="auth.can('leads.edit')" class="space-y-2">
