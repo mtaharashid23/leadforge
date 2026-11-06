@@ -32,7 +32,7 @@ services:
     environment:
       DATABASE_URL: postgresql://leadforge:leadforge_dev@db:5432/leadforge
       TEST_DATABASE_URL: postgresql://leadforge:leadforge_dev@db:5432/leadforge_test
-      LEASE_SECONDS: "60"
+      LEASE_SECONDS: "180"
     volumes:
       - ./workers:/app
     stop_grace_period: 10s

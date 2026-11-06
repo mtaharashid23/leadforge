@@ -1,0 +1,19 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API",
+  "osm3s": {"copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."},
+  "elements": [
+    {"type": "node", "id": 123456, "lat": 24.8612, "lon": 67.0123,
+     "tags": {"name": "Smile Dental Clinic", "amenity": "dentist", "phone": "+92 21 3456 7890",
+              "website": "https://smiledental.example.pk", "email": "info@smiledental.example.pk",
+              "addr:housenumber": "12", "addr:street": "Tariq Road", "addr:suburb": "PECHS", "addr:city": "Karachi", "addr:postcode": "75400"}},
+    {"type": "way", "id": 987654, "center": {"lat": 24.8650, "lon": 67.0200},
+     "tags": {"name": "City Care Hospital & Dental", "healthcare": "dentist", "contact:phone": "+92 300 1234567",
+              "contact:website": "https://citycare.example.pk", "contact:email": "hello@citycare.example.pk",
+              "addr:street": "Shahrah-e-Faisal", "addr:city": "Karachi"}},
+    {"type": "node", "id": 555, "lat": 24.8700, "lon": 67.0300,
+     "tags": {"amenity": "dentist", "phone": "+92 21 1111111"}},
+    {"type": "relation", "id": 42, "center": {"lat": 24.8800, "lon": 67.0400},
+     "tags": {"name": "Pearl Dentists", "amenity": "dentist", "url": "http://pearl.example.pk"}}
+  ]
+}

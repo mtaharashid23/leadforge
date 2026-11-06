@@ -102,6 +102,52 @@ class SearchApiTest extends TestCase
         $this->assertStringContainsString('"status":"done"', $body);
     }
 
+    public function test_delete_search_removes_jobs_and_leads_only_this_search_found(): void
+    {
+        $owner = $this->makeUser('owner');
+        $a = app(\App\Actions\CreateSearch::class)->handle($owner, 'leads', ['keywords' => ['dentist'], 'lat' => 24.86, 'lng' => 67.01, 'radius_km' => 1, 'country' => 'PK', 'sources' => ['maps']]);
+        $b = app(\App\Actions\CreateSearch::class)->handle($owner, 'leads', ['keywords' => ['clinic'], 'lat' => 24.86, 'lng' => 67.01, 'radius_km' => 1, 'country' => 'PK', 'sources' => ['maps']]);
+        $only = $this->bizIn([$a]);
+        $shared = $this->bizIn([$a, $b]);
+
+        $this->actingAs($owner)->spa()->deleteJson("/api/v1/searches/{$a->id}")->assertNoContent();
+
+        $this->assertNull(Search::find($a->id));
+        $this->assertSame(0, WorkerJob::where('search_id', $a->id)->count());
+        $this->assertNull(\App\Models\Business::find($only));
+        $this->assertNotNull(\App\Models\Business::find($shared));
+    }
+
+    public function test_delete_search_requires_permission_and_workspace(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->createSearchFor($owner);
+        $member = $this->makeUser('member', \App\Models\Workspace::find($owner->current_workspace_id));
+
+        $this->actingAs($member)->spa()->deleteJson("/api/v1/searches/{$search->id}")->assertForbidden();
+        $this->assertNotNull(Search::find($search->id));
+    }
+
+    public function test_delete_search_in_other_workspace_is_404(): void
+    {
+        $search = $this->createSearchFor($this->makeUser('owner'));
+        $this->actingAs($this->makeUser('owner'))->spa()->deleteJson("/api/v1/searches/{$search->id}")->assertNotFound();
+    }
+
+    /** @param list<Search> $searches */
+    private function bizIn(array $searches): int
+    {
+        $id = \Illuminate\Support\Facades\DB::table('businesses')->insertGetId([
+            'workspace_id' => $searches[0]->workspace_id, 'stable_id' => 'b_'.substr(md5(uniqid()), 0, 14),
+            'name' => 'X', 'name_norm' => 'x', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ($searches as $s) {
+            \Illuminate\Support\Facades\DB::table('search_business')->insert(['search_id' => $s->id, 'business_id' => $id]);
+        }
+
+        return $id;
+    }
+
     private function createSearchFor($user): Search
     {
         return app(\App\Actions\CreateSearch::class)->handle($user, 'demo', ['steps' => 3]);

@@ -701,3 +701,47 @@ Detail + sources: [research/06-free-ai-options.md](research/06-free-ai-options.m
 - **API kabhi cache nahi hoti** (`/api/*`, `/sanctum/*` network-only) — leads live data hain aur auth-protected; stale ya doosre user ka data dikhna risk hai.
 - Naya version deploy hone pe "Update available — reload" prompt (silent skipWaiting nahi, taake chalta hua form na toote).
 - Mobile-first screens (PWA phone pe bhi chalega): bottom-safe-area, standalone mode mein apna back navigation.
+
+---
+
+## 29. Area map ("god's eye") + lessons from bilawalsidhu/gods-eye-view (2026-11-06)
+
+**Map stack (zero cost, no API keys):** MapLibre GL 6 (BSD-3) with globe projection, atmosphere/sky, cinematic 4 s fly-in (55° tilt, 15° heading), 3D building extrusions from OpenFreeMap/OpenMapTiles `building`, Esri World Imagery satellite (keyless, attribution shown), AWS Terrain Tiles (terrarium DEM) for relief, labels forced to `name:en → name:latin → name`. Component: `resources/js/components/GodsEyeMap.vue`. Satellite / Map toggle, 3D / flat, reset.
+
+**Why not Google Maps / Google 3D Tiles:** need a billing-enabled key; Google Maps Platform terms forbid scraping Google content, which LeadForge's Maps engine does → account risk. Cesium + Google Photorealistic 3D Tiles (what gods-eye-view uses for its 3D cities) has the same problem.
+
+**Useful from gods-eye-view (MIT code; its bundled data has separate licences — do not copy `src/data/local_data/` or `public/models/`):**
+- Geocoding chain: coordinates / known cities locally → **Photon (komoot, keyless, fair use)** → Nominatim. Add Photon as a fallback in `GeocodeController` when Nominatim fails or rate-limits (Phase 2).
+- Overpass: public servers refused the app at scale → **self-hosted Overpass** is the realistic route (matches our gate-run experience; Phase 2 item).
+- Share-link of the camera + layers → a "share this search area" link (Phase 3 UX).
+- NASA GIBS (public domain) imagery as a possible extra free layer.
+
+
+### 29.1 Full read of gods-eye-view (3 parallel readers: docs, map/visual code, data/server code)
+
+**Honest cost picture:** the author's free mode is Esri satellite + Re:Earth terrain + stars/atmosphere — no 3D buildings, no basemap labels. Real 3D cities need Google Photorealistic 3D Tiles: via Cesium ion Community (free, personal/non-commercial, quota) or a direct Google key with billing enabled (first 1,000 sessions/month free). Our MapLibre picker already beats its free mode (labels + 3D buildings); CesiumJS would add ~5 MB and lose both → stay on MapLibre.
+
+**Adopted now:** cubic in-out camera easing + ~58° tilt fly-in, deep-space starfield behind the globe, HUD REC/UTC/glow, light sharpen on satellite; Overpass `remark` failures ("runtime error / timed out") treated as failures, not "0 results"; geocode chain Nominatim → Photon (biased to map centre) → Nominatim worldwide, hits cached 30 d, misses 24 h, failures never.
+
+**Phase 2 backlog from the repo (MIT patterns; OSM/Photon data ODbL):**
+1. Own Overpass upstream first in the list; per-endpoint cooldown honouring `Retry-After` (30 s doubling to 5 min) — `server/providers/overpass/transport.js`.
+2. Overpass result cache: memory + disk keyed by query + upstream set, serve-stale on total failure, 7 d / 30 d TTLs — `overpass/cache.js`.
+3. Query shaping: `nwr[...]` with bbox (no `area`), `[timeout:20][maxsize:64MB]`, `out center tags N`, boxes snapped to a grid so tiles are reused — `osmFeatures.js`, `military-installations/query.js`.
+4. Request coalescing + abort-on-last-waiter for identical concurrent upstream calls — `httpBody.js`.
+5. Nominatim gate: 1.1 s spacing, small daily cap on the public instance, 60 s / 1 h backoff on 429 / 403 — `regional/nominatimGate.js`.
+6. Short share codes for a search area (base64url + version byte + CRC-8) — `docs/SHARE-LINK-FORMAT.md`.
+7. MCP server: tool catalog over stdio + loopback-only HTTP with Host/Origin checks, capped results — `server/mcp/*` (fits our planned LeadForge MCP server).
+8. Free boundary datasets for area picking: Natural Earth (PD), Who's On First neighbourhoods (mixed open licences).
+
+---
+
+## 30. Open-source building blocks (from EvanLi/Github-Ranking, 2026-11-06)
+
+Full table with licences and decisions: [research/07-github-ranking-findings.md](research/07-github-ranking-findings.md). Summary:
+- **In use:** Playwright, MapLibre, PrimeVue/Vue/Tailwind, Laravel.
+- **Phase 2:** DuckDB (FSQ OS Places + Common Crawl), Uptime Kuma (self-hosted monitoring of app, worker, Maps canary, Overpass).
+- **Phase 3:** Ollama/llama.cpp local model behind the LLM gateway (optionally LiteLLM as the gateway); crawl4ai-style HTML→Markdown for AI classification; Krayin CRM (Laravel+Vue, MIT) as pipeline-UX reference.
+- **Phase 4:** MCP reference servers for the LeadForge MCP server; n8n/Twenty/Mautic as export targets via webhook/API.
+- **Ideas only:** Scrapling's adaptive selectors (parser resilience) — never its stealth features.
+- **Avoid:** Firecrawl (AGPL), stealth/AI-browser agents, logged-in social crawlers, GPL search engines.
+- No open-source lead engine exists in the rankings → our own Maps engine, crawler, verifier and resolver remain the differentiator.

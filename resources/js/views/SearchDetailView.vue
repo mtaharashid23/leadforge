@@ -1,6 +1,7 @@
 <script setup>
 import { PhArrowLeft, PhBroadcast, PhCheckCircle, PhClock, PhHourglassMedium, PhPlay, PhWarningCircle } from '@phosphor-icons/vue';
 import { computed, toRef } from 'vue';
+import LeadsSearchDetail from '../components/LeadsSearchDetail.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { useLiveSearch } from '../composables/useLiveSearch';
 
@@ -43,6 +44,8 @@ const timeline = computed(() => {
             <div class="h-72 animate-pulse rounded-[1.75rem] bg-black/5 lg:col-span-8 dark:bg-white/5" />
             <div class="h-72 animate-pulse rounded-[1.75rem] bg-black/5 lg:col-span-4 dark:bg-white/5" />
         </div>
+
+        <LeadsSearchDetail v-else-if="search.type === 'leads'" :search="search" :connected="connected" />
 
         <div v-else class="grid gap-4 lg:grid-cols-12">
             <!-- Progress hero -->

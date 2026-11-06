@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** One deduplicated business (lead) in a workspace. Written by the workers; edited via LeadController. */
+class Business extends Model
+{
+    public const STATUSES = ['new', 'contacted', 'replied', 'won', 'lost', 'suppressed'];
+
+    protected $guarded = ['*'];
+
+    protected $hidden = ['geog'];
+
+    protected function casts(): array
+    {
+        return [
+            'categories' => 'array',
+            'score_breakdown' => 'array',
+            'provenance' => 'array',
+            'rating' => 'float',
+            'lat' => 'float',
+            'lng' => 'float',
+            'first_seen_at' => 'datetime',
+            'last_seen_at' => 'datetime',
+        ];
+    }
+
+    public function scopeInWorkspace(Builder $query, int $workspaceId): Builder
+    {
+        return $query->where('businesses.workspace_id', $workspaceId);
+    }
+
+    public function contacts(): HasMany
+    {
+        return $this->hasMany(BusinessContact::class);
+    }
+
+    public function sourceRecords(): BelongsToMany
+    {
+        return $this->belongsToMany(SourceRecord::class, 'business_sources');
+    }
+
+    public function searches(): BelongsToMany
+    {
+        return $this->belongsToMany(Search::class, 'search_business');
+    }
+}

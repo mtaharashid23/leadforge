@@ -1,5 +1,5 @@
 <script setup>
-import { PhMoon, PhSignOut, PhSquaresFour, PhSun } from '@phosphor-icons/vue';
+import { PhMagnifyingGlass, PhMoon, PhSignOut, PhSquaresFour, PhSun } from '@phosphor-icons/vue';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandMark from '../components/BrandMark.vue';
@@ -36,8 +36,11 @@ async function logout() {
                         <span class="text-[15px] font-semibold tracking-tight">LeadForge</span>
                     </RouterLink>
                     <div class="hidden items-center gap-1 sm:flex">
-                        <RouterLink :to="{ name: 'searches' }" class="ghost-btn" active-class="!bg-primary-500/10 !text-primary-700 dark:!text-primary-300">
+                        <RouterLink :to="{ name: 'searches' }" class="ghost-btn" exact-active-class="!bg-primary-500/10 !text-primary-700 dark:!text-primary-300">
                             <PhSquaresFour :size="17" weight="light" /> Overview
+                        </RouterLink>
+                        <RouterLink v-if="auth.can('searches.run')" :to="{ name: 'search-new' }" class="ghost-btn" active-class="!bg-primary-500/10 !text-primary-700 dark:!text-primary-300">
+                            <PhMagnifyingGlass :size="17" weight="light" /> New search
                         </RouterLink>
                     </div>
                 </div>

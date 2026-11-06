@@ -1,5 +1,6 @@
 <IfModule mod_mime.c>
     AddType application/manifest+json .webmanifest
+    AddType text/javascript .mjs
 </IfModule>
 
 <IfModule mod_rewrite.c>

@@ -10,7 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 import leadforge.jobs  # noqa: F401  (registers handlers)
-from leadforge.runner import queue, registry
+from leadforge.runner import queue, registry, searches
 from leadforge.runner.config import Config
 from leadforge.runner.context import Ctx
 
@@ -19,8 +19,9 @@ log = logging.getLogger("leadforge.worker")
 
 def run_once(conn: psycopg.Connection, worker_id: str, lease_seconds: int = 60) -> bool:
     """Reap dead leases, then claim and run at most one job. Returns False when idle."""
-    if reaped := queue.reap(conn):
-        log.warning("reaped %s job(s) whose final attempt lost its lease", reaped)
+    for search_id in queue.reap(conn):
+        log.warning("reaped a job whose final attempt lost its lease (search %s)", search_id)
+        _after_job(conn, search_id)
 
     jobs = queue.claim(conn, worker_id, limit=1, lease_seconds=lease_seconds)
     if not jobs:
@@ -31,18 +32,34 @@ def run_once(conn: psycopg.Connection, worker_id: str, lease_seconds: int = 60) 
         registry.get(job.type)(Ctx(conn, job, lease_seconds), job)
     except queue.LeaseLost:
         log.warning("job %s: lease lost to another worker; abandoning without writing", job.id)
+    except queue.Deferred as d:
+        status = queue.defer(conn, job, d.delay_seconds, d.reason)
+        log.info("job %s deferred %ss (%s) -> %s", job.id, d.delay_seconds, d.reason, status)
+        if status == "dead" and job.search_id is not None and queue.should_fail_search(conn, job.type, job.search_id):
+            queue.fail_search(conn, job.search_id, job.workspace_id, d.reason)
     except Exception as exc:  # noqa: BLE001 — any handler error is a job failure
         error = str(exc) if isinstance(exc, registry.UnknownJobType) else f"{type(exc).__name__}: {exc}"
         log.warning("job %s failed: %s", job.id, error, exc_info=log.isEnabledFor(logging.DEBUG))
         status = queue.fail(conn, job, error)
-        if status == "dead" and job.search_id is not None:
+        if status == "dead" and job.search_id is not None and queue.should_fail_search(conn, job.type, job.search_id):
             queue.fail_search(conn, job.search_id, job.workspace_id, error)
         elif status is None:
             log.warning("job %s: lease lost before the failure could be recorded", job.id)
     else:
         if not queue.complete(conn, job):
             log.warning("job %s: finished but lease was lost; the new owner decides the outcome", job.id)
+    if job.search_id is not None:
+        _after_job(conn, job.search_id)
     return True
+
+
+def _after_job(conn: psycopg.Connection, search_id: int) -> None:
+    """Runs after the job's own outcome is committed, so the last job to settle finishes the search."""
+    try:
+        searches.refresh_progress(conn, search_id)
+        searches.maybe_finish(conn, search_id)
+    except Exception:  # noqa: BLE001 — bookkeeping must never take the worker down
+        log.exception("search %s: progress bookkeeping failed", search_id)
 
 
 def main() -> None:

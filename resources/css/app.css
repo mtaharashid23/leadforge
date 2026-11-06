@@ -115,3 +115,16 @@ html .p-toast .p-toast-message .p-toast-detail { color: var(--p-surface-500); }
 html .p-toast .p-toast-message-success .p-toast-message-icon { color: var(--color-emerald-400); }
 html .p-toast .p-toast-message-error .p-toast-message-icon { color: var(--color-red-400); }
 html .p-toast .p-toast-message-info .p-toast-message-icon { color: var(--p-primary-400); }
+
+@layer components {
+    /* Plain text inputs styled like PrimeVue fields (for native inputs we control directly). */
+    .lf-input {
+        @apply h-11 rounded-xl border border-black/10 bg-white px-3.5 text-sm text-surface-800 placeholder:text-surface-400 transition-colors duration-200 ease-[var(--ease-forge)] hover:border-black/20 focus:border-primary-500 focus:outline-none dark:border-white/10 dark:bg-white/[0.03] dark:text-surface-100 dark:hover:border-white/20 dark:focus:border-primary-400;
+    }
+    .chip-toggle {
+        @apply inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] ring-1 ring-black/10 transition-all duration-200 ease-[var(--ease-forge)] hover:ring-black/20 dark:ring-white/10 dark:hover:ring-white/20;
+    }
+    .chip-toggle[aria-pressed='true'] {
+        @apply bg-primary-500/12 text-primary-700 ring-primary-500/40 dark:text-primary-300;
+    }
+}

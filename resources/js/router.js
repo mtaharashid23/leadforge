@@ -9,6 +9,7 @@ const routes = [
         children: [
             { path: '', redirect: { name: 'searches' } },
             { path: 'searches', name: 'searches', component: () => import('./views/SearchesView.vue') },
+            { path: 'searches/new', name: 'search-new', component: () => import('./views/NewSearchView.vue'), meta: { permission: 'searches.run' } },
             { path: 'searches/:id(\\d+)', name: 'search', component: () => import('./views/SearchDetailView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
         ],
     },
@@ -26,6 +27,9 @@ router.beforeEach(async (to) => {
         return { name: 'login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} };
     }
     if (to.meta.guest && auth.isLoggedIn) {
+        return { name: 'searches' };
+    }
+    if (to.meta.permission && !auth.can(to.meta.permission)) {
         return { name: 'searches' };
     }
 });

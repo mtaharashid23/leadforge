@@ -1,16 +1,94 @@
 {
-  "$comment": "Laravel <-> Python worker contract (spec §12). Tables: searches, worker_jobs (Laravel migrations own the DDL). Keep in sync with app/Actions/CreateSearch.php and workers/leadforge/jobs/.",
+  "$comment": "Laravel <-> Python worker contract (spec \u00a712). Tables: searches, worker_jobs (Laravel migrations own the DDL). Keep in sync with app/Actions/CreateSearch.php and workers/leadforge/jobs/.",
   "statuses": {
-    "worker_jobs": ["queued", "running", "done", "failed", "dead"],
-    "searches": ["queued", "running", "done", "failed", "cancelled"]
+    "worker_jobs": [
+      "queued",
+      "running",
+      "done",
+      "failed",
+      "dead"
+    ],
+    "searches": [
+      "queued",
+      "running",
+      "done",
+      "failed",
+      "cancelled"
+    ]
   },
   "job_types": {
     "demo.count": {
       "description": "Phase 0 end-to-end demo: counts to `steps`, reporting progress each step.",
       "payload": {
-        "search_id": { "type": "integer" },
-        "steps": { "type": "integer", "minimum": 1, "maximum": 100 },
-        "step_seconds": { "type": "number", "minimum": 0, "maximum": 5 }
+        "search_id": {
+          "type": "integer"
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "step_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        }
+      }
+    },
+    "search.orchestrate": {
+      "description": "Plans a leads search: grid cells x keywords -> maps.cell jobs, plus one osm.area job.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "maps.cell": {
+      "description": "One Google Maps search for one keyword in one grid cell; splits into 4 child cells when capped.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "cell_id": {
+          "type": "integer"
+        },
+        "query": {
+          "type": "string"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "zoom": {
+          "type": "integer"
+        },
+        "size_m": {
+          "type": "number"
+        },
+        "depth": {
+          "type": "integer"
+        }
+      }
+    },
+    "osm.area": {
+      "description": "One Overpass query for the search circle and niche tags/keywords.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "enrich.site": {
+      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "business_id": {
+          "type": "integer"
+        }
       }
     }
   }

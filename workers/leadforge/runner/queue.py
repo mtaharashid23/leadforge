@@ -19,6 +19,27 @@ BACKOFF_BASE_SECONDS = 5
 BACKOFF_MAX_SECONDS = 600
 LEASE_EXPIRED_ERROR = "lease expired: the worker stopped (crash, kill or timeout) on its final attempt"
 
+# Job types whose death means the whole search failed. A dead discovery/enrichment job in a leads
+# search only loses that slice; the search still finishes with what the other jobs found.
+FAIL_SEARCH_ON_DEAD = frozenset({"search.orchestrate"})
+
+
+def should_fail_search(conn: psycopg.Connection, job_type: str, search_id: int) -> bool:
+    """A dead job fails its search unless it is one slice of a leads search (spec §23.6)."""
+    if job_type in FAIL_SEARCH_ON_DEAD:
+        return True
+    row = conn.execute("SELECT type FROM searches WHERE id = %s", (search_id,)).fetchone()
+    return row is not None and row["type"] != "leads"
+
+
+class Deferred(Exception):
+    """Run this job again later (e.g. a remote asked us to slow down). Counts as an attempt."""
+
+    def __init__(self, delay_seconds: int, reason: str):
+        super().__init__(reason)
+        self.delay_seconds = delay_seconds
+        self.reason = reason
+
 
 class LeaseLost(RuntimeError):
     """This worker no longer owns the job; stop working on it immediately."""
@@ -68,21 +89,22 @@ def claim(conn: psycopg.Connection, worker_id: str, limit: int = 1, lease_second
     return sorted((Job.from_row(r) for r in rows), key=lambda j: j.id)
 
 
-def reap(conn: psycopg.Connection) -> int:
-    """Expired leases on the final attempt become `dead` (and fail their search). Returns count."""
+def reap(conn: psycopg.Connection) -> list[int]:
+    """Expired leases on the final attempt become `dead` (failing their search when that job type
+    owns the search). Returns the affected search ids so the caller can run search bookkeeping."""
     rows = conn.execute(
         """UPDATE worker_jobs
               SET status = 'dead', last_error = %(err)s, locked_by = NULL, locked_until = NULL, updated_at = now()
             WHERE id IN (SELECT id FROM worker_jobs
                           WHERE status = 'running' AND locked_until < now() AND attempts >= max_attempts
                           FOR UPDATE SKIP LOCKED)
-        RETURNING search_id, workspace_id""",
+        RETURNING search_id, workspace_id, type""",
         {"err": LEASE_EXPIRED_ERROR},
     ).fetchall()
     for r in rows:
-        if r["search_id"] is not None:
+        if r["search_id"] is not None and should_fail_search(conn, r["type"], r["search_id"]):
             fail_search(conn, r["search_id"], r["workspace_id"], LEASE_EXPIRED_ERROR)
-    return len(rows)
+    return sorted({r["search_id"] for r in rows if r["search_id"] is not None})
 
 
 def heartbeat(conn: psycopg.Connection, job: Job, lease_seconds: int = 60) -> None:
@@ -116,6 +138,19 @@ def fail(conn: psycopg.Connection, job: Job, error: str) -> str | None:
                    updated_at = now()
              WHERE id = %(id)s AND {FENCE}""",
         {**fence_params(job), "status": status, "error": error[:2000], "wait": backoff_seconds(job.attempts)},
+    )
+    return status if cur.rowcount == 1 else None
+
+
+def defer(conn: psycopg.Connection, job: Job, delay_seconds: int, reason: str) -> str | None:
+    """Re-queue after a fixed delay (until max_attempts, then dead). None if the lease was lost."""
+    status = "queued" if job.attempts < job.max_attempts else "dead"
+    cur = conn.execute(
+        f"""UPDATE worker_jobs
+               SET status = %(status)s::text, last_error = %(error)s, locked_by = NULL, locked_until = NULL,
+                   run_after = now() + make_interval(secs => %(wait)s), updated_at = now()
+             WHERE id = %(id)s AND {FENCE}""",
+        {**fence_params(job), "status": status, "error": f"deferred: {reason}"[:2000], "wait": delay_seconds},
     )
     return status if cur.rowcount == 1 else None
 

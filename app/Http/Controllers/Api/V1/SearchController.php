@@ -6,11 +6,14 @@ use App\Actions\CreateSearch;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreSearchRequest;
 use App\Http\Resources\SearchResource;
+use App\Models\Business;
 use App\Models\Search;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SearchController extends Controller
@@ -96,6 +99,28 @@ class SearchController extends Controller
             'Cache-Control' => 'no-cache',
             'X-Accel-Buffering' => 'no',
         ]);
+    }
+
+    /**
+     * Delete a search and its run data (jobs, grid cells). Leads that only this search found go too;
+     * leads also found by another search stay. A running search simply stops: its jobs disappear and
+     * any job a worker is holding fails its lease check on the next write.
+     */
+    public function destroy(Request $request, int $search): Response
+    {
+        $search = $this->find($request, $search);
+
+        DB::transaction(function () use ($search) {
+            $onlyHere = DB::table('search_business as sb')
+                ->where('sb.search_id', $search->id)
+                ->whereNotExists(fn ($q) => $q->from('search_business as o')
+                    ->whereColumn('o.business_id', 'sb.business_id')->where('o.search_id', '!=', $search->id))
+                ->pluck('sb.business_id');
+            $search->delete(); // cascades worker_jobs, grid_cells, search_business
+            Business::inWorkspace($search->workspace_id)->whereIn('id', $onlyHere)->delete();
+        });
+
+        return response()->noContent();
     }
 
     private function find(Request $request, int $id): Search

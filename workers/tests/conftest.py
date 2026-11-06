@@ -17,7 +17,7 @@ def connect() -> psycopg.Connection:
 @pytest.fixture
 def conn():
     c = connect()
-    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces RESTART IDENTITY CASCADE")
+    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records RESTART IDENTITY CASCADE")
     yield c
     c.close()
 

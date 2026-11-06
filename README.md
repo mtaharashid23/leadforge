@@ -17,7 +17,7 @@ merges duplicates into one record per business, checks the contacts and ranks wh
 ![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20PostGIS-336791?style=flat-square&logo=postgresql&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-installable-d9622c?style=flat-square&logo=pwa&logoColor=white)
-![Status](https://img.shields.io/badge/status-Phase%200%20complete-17171b?style=flat-square)
+![Status](https://img.shields.io/badge/status-Phase%201%20complete-17171b?style=flat-square)
 
 <br />
 
@@ -72,11 +72,14 @@ Lead tools rent you someone else's database, charge per contact, and still miss 
 | Python worker runtime with live progress to the dashboard (SSE) | **Shipped** |
 | "Forge" dashboard — dark/light, mobile-first, accessible | **Shipped** |
 | Installable PWA with offline page and update prompt | **Shipped** |
-| Own Google Maps engine (browser, adaptive quadtree grid, parser canary) | Phase 1 |
-| OpenStreetMap + Foursquare Open Places base layer | Phase 1–2 |
-| Website crawler: emails, phones, socials, JSON-LD, WhatsApp links | Phase 1 |
+| Own Google Maps engine: real browser, adaptive quadtree grid, polite pacing, block back-off (never evasion) | **Shipped** |
+| OpenStreetMap connector (Overpass, niche tag presets) | **Shipped** |
+| Website crawler: emails (incl. obfuscated / Cloudflare-protected), phones, WhatsApp links, socials, JSON-LD; robots.txt + SSRF guard | **Shipped** |
+| Exact-key dedupe (Google id → OSM id → domain → E.164 phone) with field-level provenance | **Shipped** |
+| Search wizard (map area picker), live stage progress, leads table + drawer, CSV/XLSX export, do-not-contact list | **Shipped** |
+| Foursquare Open Places base layer | Phase 2 |
 | Own SMTP email verifier, email discovery, tech-stack detection, site audit | Phase 2 |
-| Entity resolution (place ID → domain → phone → fuzzy name + PostGIS distance) | Phase 2 |
+| Fuzzy entity resolution (name + PostGIS distance) with review queue | Phase 2 |
 | Coverage report per grid cell | Phase 2 |
 | Niche profiles, AI query expansion, scoring with feedback learning | Phase 3 |
 | Exports: CSV/XLSX, Google Sheets, webhooks, HubSpot, Pipedrive, Instantly | Phase 3 |
@@ -194,7 +197,7 @@ docker/              Postgres init (PostGIS, pg_trgm, test DB)
 | Phase | Scope | Gate |
 |---|---|---|
 | **0 — Foundations** ✓ | Auth, RBAC, tenancy, Postgres queue, Python runner, live progress, Forge UI, PWA, CI | UI job → worker → live progress → done |
-| 1 — Maps + OSM + crawl | Own Maps engine, OSM connector, site crawler, exact dedupe, leads table, CSV export, suppression | ≥ 500 deduped leads for one niche × city, ≥ 95% field accuracy |
+| **1 — Maps + OSM + crawl** ✓ | Own Maps engine, OSM connector, site crawler, exact dedupe, leads table, CSV export, suppression | ≥ 500 deduped leads for one niche × city, ≥ 95% field accuracy |
 | 2 — Contactable + coverage | Email verifier, discovery, tech detect, audit, FSQ, own search index, fuzzy dedupe, coverage map | Verifier ≥ 95% on golden corpus, dedupe precision ≥ 98% |
 | 3 — Intelligence | Niche profiles, AI expansion, scoring + feedback, pipeline, schedules, exports | Top-tier keep rate ≥ 60% |
 | 4 — Signals | Ad Library, hiring posts, Common Crawl, review mining, registries, MCP server | Per-signal yield and precision report |
