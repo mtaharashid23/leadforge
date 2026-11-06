@@ -51,7 +51,7 @@ def providers() -> list[Provider]:
     order = [p.strip() for p in os.environ.get("LLM_PROVIDERS", "groq,gemini").split(",") if p.strip()]
     for name in order:
         if name == "groq" and os.environ.get("GROQ_API_KEY"):
-            out.append(Provider("groq", "https://api.groq.com/openai/v1", os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
+            out.append(Provider("groq", "https://api.groq.com/openai/v1", os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),
                                 os.environ["GROQ_API_KEY"]))
         elif name == "gemini" and os.environ.get("GEMINI_API_KEY"):
             out.append(Provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai",

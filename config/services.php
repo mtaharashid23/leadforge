@@ -31,7 +31,7 @@ return [
     // Free AI (spec §27). Off by default; the worker reads the same variables from its own environment.
     'llm' => [
         'mode' => env('LLM_MODE', 'off'),
-        'groq' => ['key' => env('GROQ_API_KEY'), 'model' => env('GROQ_MODEL', 'llama-3.1-8b-instant')],
+        'groq' => ['key' => env('GROQ_API_KEY'), 'model' => env('GROQ_MODEL', 'qwen/qwen3.8-27b')],
         'gemini' => ['key' => env('GEMINI_API_KEY'), 'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest')],
         'local' => ['url' => env('LOCAL_LLM_URL'), 'model' => env('LOCAL_LLM_MODEL', 'qwen3:4b')],
     ],
