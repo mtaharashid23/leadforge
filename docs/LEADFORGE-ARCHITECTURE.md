@@ -828,6 +828,19 @@ Two new niches and cities, each run from a niche profile with Google Maps + our 
 
 The two agents never disagreed on a keep (only maybe vs reject), so the gate number does not hinge on one labeller's taste. Gemini is more lenient with generic print shops and harsher on some top leads; under its labels the gate still clears 60 % but the top tier is barely ahead of the rest. Honest limits: 24 top leads give a wide range (lower bound 51 %), so "≥ 60 %" is the measured rate, not yet proven at 95 % confidence (that needs roughly 70 labelled top leads); #12 stays near 50 % for every labeller; and a user-labelled sample remains the real proof.
 
+**Larger, out-of-sample check (round 2).** To settle the 95 % range, every remaining lead in the top 20 % of both searches under the *current* scorer (fit fix, learning trained on the 60 labels above, Gemini AI fit) was labelled, plus 24 random leads from the rest: 78 new leads that neither the learning nor the labellers had seen, labelled blind by the first labeller and by a fresh independent agent (82 % agreement, κ 0.61; they differed on keep for only 4 leads). Gemini did not label this round: its AI fit is now part of the score.
+
+| New leads only (out of sample) | Top 20 % keep (95 % range) | Rest keep |
+|---|---|---|
+| Both niches, first labeller | **45/54 = 83 % (71–91 %)** | 12/24 = 50 % |
+| Both niches, independent agent | **41/54 = 76 % (63–85 %)** | 12/24 = 50 % |
+| #11 local services (first / agent) | 95 % / 86 % | 75 % / 75 % |
+| #12 embroidery (first / agent) | 75 % / 69 % | 25 % / 25 % |
+
+Whole current top tier (all 76 leads; 22 of them were in the training labels): 82 % / 76 % keep (95 % ranges 71–89 % / 66–84 %), against 50 % for every labelled lead outside it.
+
+**Final verdict: Gate 1 passes with 95 % confidence** for both labellers on unseen leads (lower bounds 71 % and 63 % ≥ 60 %), and the top tier keeps 26–33 points more than the rest. #12 moved from 50 % to 69–75 % once the fit fix, learning and AI fit were in, with a wide gap to its rest (25 %). Labels are still agents', not the user's.
+
 **Gate 2: scheduled run returns only unseen businesses.** Covered by `test_schedules.py`, and live: the weekly Johar Town pharmacy search found 38 new, then 38 found / 0 new on the re-run.
 
 **Bugs this run found and fixed:**
