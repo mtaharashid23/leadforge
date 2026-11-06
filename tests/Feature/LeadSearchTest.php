@@ -76,6 +76,20 @@ class LeadSearchTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->header('User-Agent')[0] ?? '', 'LeadForge'));
     }
 
+    public function test_geocode_says_whether_a_place_is_a_whole_country_or_region(): void
+    {
+        Cache::flush();
+        Http::fake(['nominatim.openstreetmap.org/*' => Http::response([
+            ['display_name' => 'United States', 'lat' => '39.78', 'lon' => '-100.44', 'addresstype' => 'country', 'place_rank' => 4, 'address' => ['country_code' => 'us']],
+            ['display_name' => 'Texas, United States', 'lat' => '31.26', 'lon' => '-98.54', 'addresstype' => 'state', 'place_rank' => 8, 'address' => ['country_code' => 'us']],
+            ['display_name' => 'Austin, Texas, United States', 'lat' => '30.27', 'lon' => '-97.74', 'addresstype' => 'city', 'place_rank' => 16, 'address' => ['country_code' => 'us']],
+        ])]);
+
+        $res = $this->actingAs($this->makeUser('member'))->spa()->getJson('/api/v1/geocode?q=united')->assertOk();
+
+        $this->assertSame(['country', 'region', 'local'], array_column($res->json('data'), 'scope'));
+    }
+
     public function test_geocode_prefers_country_and_falls_back_to_worldwide(): void
     {
         Cache::flush();

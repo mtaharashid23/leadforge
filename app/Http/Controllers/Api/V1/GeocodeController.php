@@ -30,7 +30,7 @@ class GeocodeController extends Controller
         $q = trim($data['q']);
         $country = isset($data['country']) ? strtolower($data['country']) : null;
         $bias = isset($data['lat'], $data['lng']) ? [(float) $data['lat'], (float) $data['lng']] : null;
-        $key = 'geocode:v2:'.md5(mb_strtolower($q).'|'.$country);
+        $key = 'geocode:v3:'.md5(mb_strtolower($q).'|'.$country);
 
         if (($cached = Cache::get($key)) !== null) {
             return response()->json(['data' => $cached]);
@@ -60,6 +60,23 @@ class GeocodeController extends Controller
         return response()->json(['data' => $results]);
     }
 
+    /**
+     * How big the place is: a whole country or state/province makes a meaningless search centre (the middle
+     * of the US is rural Kansas), so the form asks for a city or neighbourhood instead.
+     */
+    private static function scope(?string $type, ?int $rank): string
+    {
+        $type = strtolower((string) $type);
+        if ($type === 'country' || ($rank !== null && $rank <= 4)) {
+            return 'country';
+        }
+        if (in_array($type, ['state', 'province', 'region', 'state_district'], true) || ($rank !== null && $rank <= 8)) {
+            return 'region';
+        }
+
+        return 'local';
+    }
+
     /** @return list<array>|null null = upstream failed (not "no results") */
     private function nominatim(string $q, ?string $country): ?array
     {
@@ -82,6 +99,7 @@ class GeocodeController extends Controller
             'lat' => (float) $r['lat'],
             'lng' => (float) $r['lon'],
             'country' => strtoupper($r['address']['country_code'] ?? ''),
+            'scope' => self::scope($r['addresstype'] ?? null, isset($r['place_rank']) ? (int) $r['place_rank'] : null),
         ])->values()->all();
     }
 
@@ -110,6 +128,7 @@ class GeocodeController extends Controller
                 'lat' => (float) ($f['geometry']['coordinates'][1] ?? 0),
                 'lng' => (float) ($f['geometry']['coordinates'][0] ?? 0),
                 'country' => strtoupper($p['countrycode'] ?? ''),
+                'scope' => self::scope($p['type'] ?? null, null),
             ];
         })->filter(fn ($r) => $r['label'] !== '');
 

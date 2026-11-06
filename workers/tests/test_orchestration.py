@@ -115,7 +115,22 @@ def test_capped_cell_with_results_outside_does_not_split(conn, leads_search, mon
     assert conn.execute("SELECT count(*) AS n FROM grid_cells WHERE parent_id=%s", (cell["id"],)).fetchone()["n"] == 0
 
 
-def test_capped_top_level_cell_always_zooms_in_once(conn, leads_search, monkeypatch):
+def test_capped_top_level_cell_zooms_in_once_when_some_results_are_inside(conn, leads_search, monkeypatch):
+    run_once(conn, "w1")
+    conn.execute("UPDATE worker_jobs SET status='done' WHERE type IN ('maps.cell','osm.area') AND id <> (SELECT min(id) FROM worker_jobs WHERE type='maps.cell')")
+    cell = conn.execute("SELECT * FROM grid_cells ORDER BY id LIMIT 1").fetchone()
+    mixed = [rec(100 + i, lat=cell["lat"], lng=cell["lng"]) for i in range(2)] +             [rec(i, lat=cell["lat"] + 0.05, lng=cell["lng"] + 0.05) for i in range(18)]  # banks: few inside, most city-wide
+    monkeypatch.setattr(maps_cell, "get_engine", lambda hl, gl: FakeEngine(MapsResult(mixed, True, False, None)))
+
+    run_once(conn, "w1")
+
+    assert conn.execute("SELECT status FROM grid_cells WHERE id=%s", (cell["id"],)).fetchone()["status"] == "split"
+    assert conn.execute("SELECT count(*) AS n FROM grid_cells WHERE parent_id=%s", (cell["id"],)).fetchone()["n"] >= 1
+
+
+def test_capped_top_level_cell_with_nothing_inside_does_not_split(conn, leads_search, monkeypatch):
+    """Live (search #13, rural Kansas): Google filled every viewport with 20 far-away places, 0 inside;
+    zooming in multiplied 96 page loads into 245 that could only find the same nothing."""
     run_once(conn, "w1")
     conn.execute("UPDATE worker_jobs SET status='done' WHERE type IN ('maps.cell','osm.area') AND id <> (SELECT min(id) FROM worker_jobs WHERE type='maps.cell')")
     cell = conn.execute("SELECT * FROM grid_cells ORDER BY id LIMIT 1").fetchone()
@@ -124,8 +139,8 @@ def test_capped_top_level_cell_always_zooms_in_once(conn, leads_search, monkeypa
 
     run_once(conn, "w1")
 
-    assert conn.execute("SELECT status FROM grid_cells WHERE id=%s", (cell["id"],)).fetchone()["status"] == "split"
-    assert conn.execute("SELECT count(*) AS n FROM grid_cells WHERE parent_id=%s", (cell["id"],)).fetchone()["n"] >= 1
+    assert conn.execute("SELECT status FROM grid_cells WHERE id=%s", (cell["id"],)).fetchone()["status"] == "done"
+    assert conn.execute("SELECT count(*) AS n FROM grid_cells WHERE parent_id=%s", (cell["id"],)).fetchone()["n"] == 0
 
 
 def test_maps_block_defers_cell_pauses_all_maps_jobs_and_drops_session(conn, leads_search, monkeypatch):
@@ -151,6 +166,7 @@ def test_maps_block_defers_cell_pauses_all_maps_jobs_and_drops_session(conn, lea
 def test_lead_found_first_by_osm_is_enriched_when_maps_adds_website(conn, leads_search, monkeypatch):
     run_once(conn, "w1")
     conn.execute("UPDATE worker_jobs SET status='done' WHERE type='maps.cell' AND id <> (SELECT min(id) FROM worker_jobs WHERE type='maps.cell')")
+    conn.execute("UPDATE worker_jobs SET priority=1 WHERE type='osm.area'")  # this case: OSM answers before Google
     monkeypatch.setattr(osm_area.overpass, "fetch", lambda q, **kw: {"elements": [
         {"type": "node", "id": 9, "lat": 24.8601, "lon": 67.0101, "tags": {"name": "Dental Care 1", "phone": "+92 21 3587 1201"}}]})
     run_once(conn, "w1")  # osm first, no website
@@ -345,3 +361,22 @@ def test_fuzzy_stage_merges_duplicates_before_search_is_done(conn, leads_search,
     assert conn.execute("SELECT count(*) AS n FROM businesses").fetchone()["n"] == 1
     s = conn.execute("SELECT status, progress FROM searches WHERE id=%s", (leads_search,)).fetchone()
     assert s["status"] == "done" and s["progress"]["dedupe"]["auto_merged"] == 1
+
+
+def test_osm_waits_behind_google_where_only_public_mirrors_answer(conn, leads_search, monkeypatch):
+    """Public mirrors are slow and often down; with them first, a US search showed 0 leads for 20+ min."""
+    from leadforge.jobs import orchestrate as orch
+    monkeypatch.delenv("OVERPASS_URL", raising=False)
+    run_once(conn, "w1")
+    osm = conn.execute("SELECT priority FROM worker_jobs WHERE search_id=%s AND type='osm.area'", (leads_search,)).fetchone()["priority"]
+    maps = conn.execute("SELECT max(priority) AS p FROM worker_jobs WHERE search_id=%s AND type='maps.cell'", (leads_search,)).fetchone()["p"]
+    assert osm == orch.PRIORITY_OSM_PUBLIC and osm > maps
+
+
+def test_osm_goes_first_when_our_own_server_covers_the_area(monkeypatch):
+    from leadforge.jobs import orchestrate as orch
+    monkeypatch.setenv("OVERPASS_URL", "http://overpass/api/interpreter")
+    monkeypatch.setattr(orch.regions, "own_server_covers", lambda lat, lng: True)
+    assert orch.osm_priority(24.86, 67.01) == orch.PRIORITY_OSM
+    monkeypatch.setattr(orch.regions, "own_server_covers", lambda lat, lng: False)
+    assert orch.osm_priority(39.78, -100.45) == orch.PRIORITY_OSM_PUBLIC

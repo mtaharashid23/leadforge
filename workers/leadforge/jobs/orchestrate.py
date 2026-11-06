@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import json
+import os
 
 from leadforge import profiles
+from leadforge.connectors.osm import regions
 from leadforge.connectors.maps import grid
 from leadforge.runner.context import Ctx
 from leadforge.runner.queue import Job
 from leadforge.runner.registry import handler
 from leadforge.runner.searches import load
 
-PRIORITY_OSM = 50
+PRIORITY_OSM = 50  # our own Overpass answers in well under a second: run it first
+# Outside our loaded regions only the public mirrors answer; they are slow and often down, so OSM there
+# waits until Google and the website checks are done (a dead mirror must never hold up the first leads).
+PRIORITY_OSM_PUBLIC = 170
 # Public Overpass servers time out on one big area query; above this radius we send ~4 km tiles.
 OSM_SINGLE_QUERY_MAX_KM = 3
 OSM_TILE_M = 4000
@@ -48,10 +53,16 @@ def osm_tiles(p: dict) -> list[dict]:
             for c in grid.initial_cells(p["lat"], p["lng"], p["radius_km"], cell_m=OSM_TILE_M)]
 
 
+def osm_priority(lat: float, lng: float) -> int:
+    own = (os.environ.get("OVERPASS_URL") or "").strip()
+    return PRIORITY_OSM if own and regions.own_server_covers(lat, lng) else PRIORITY_OSM_PUBLIC
+
+
 def enqueue_osm_tiles(conn, workspace_id: int, search_id: int, p: dict) -> int:
     tiles = osm_tiles(p)
+    priority = osm_priority(p["lat"], p["lng"])
     for i, tile in enumerate(tiles):
-        enqueue(conn, workspace_id, search_id, "osm.area", {"search_id": search_id, **tile}, PRIORITY_OSM,
+        enqueue(conn, workspace_id, search_id, "osm.area", {"search_id": search_id, **tile}, priority,
                 key=f"osm:{search_id}:{i}")
     return len(tiles)
 

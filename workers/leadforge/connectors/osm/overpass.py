@@ -106,6 +106,9 @@ COOLDOWN_MAX_S = 300
 CACHE_FRESH_DAYS = 7
 CACHE_STALE_DAYS = 30
 OWN_TIMEOUT_S = 75  # our server answers fast or not at all; keep the worst case inside the job lease
+# One attempt stops trying further public mirrors once this much time has gone; the job retries later
+# (with backoff) instead of holding the worker for minutes while every mirror times out.
+PUBLIC_ATTEMPT_BUDGET_S = 150
 
 # endpoint -> (cooldown until (monotonic s), last cooldown length). Per worker process.
 _cooldown: dict[str, tuple[float, float]] = {}
@@ -170,8 +173,12 @@ def fetch(query: str, transport: httpx.BaseTransport | None = None, *, conn=None
         return hit
     last_error = "no endpoint available"
     own = (os.environ.get("OVERPASS_URL") or "").strip()
+    started = monotonic()
     with httpx.Client(headers={"User-Agent": USER_AGENT}, transport=transport) as client:
         for endpoint in endpoints(lat, lng):
+            if endpoint != own and monotonic() - started >= PUBLIC_ATTEMPT_BUDGET_S:
+                last_error += "; time budget spent"
+                break
             until = _cooldown.get(endpoint, (0.0, 0.0))[0]
             if until > monotonic():
                 last_error = f"{endpoint}: cooling down"

@@ -63,10 +63,17 @@ function applyProfile(p) {
 function toggleSource(s) {
     form.sources = form.sources.includes(s) ? form.sources.filter((x) => x !== s) : [...form.sources, s];
 }
+// A whole country or state as the centre means "search a few km around its middle" (for the US that is
+// rural Kansas), which is never what was meant. Moving the centre on the map clears the warning.
+const picked = ref(null);
 function onPlace(r) {
     if (r.country) form.country = r.country;
     form.place_label = r.label;
+    picked.value = { scope: r.scope ?? 'local', lat: +r.lat.toFixed(6), lng: +r.lng.toFixed(6), name: r.label.split(',')[0] };
 }
+const broadPlace = computed(() =>
+    picked.value && picked.value.scope !== 'local' && picked.value.lat === form.lat && picked.value.lng === form.lng ? picked.value : null,
+);
 
 // Planning numbers, mirroring the worker: ~2 km starting cells (workers/leadforge/connectors/maps/grid.py),
 // each Google query = keywords + up to 2 profile synonyms. Busy cells zoom in (up to 4 more page loads
@@ -96,6 +103,7 @@ const clientError = computed(() => {
     if (!form.keywords.length) return 'Add at least one keyword.';
     if (!form.sources.length) return 'Pick at least one source.';
     if (!/^[A-Z]{2}$/.test(form.country ?? '')) return 'Choose a country.';
+    if (broadPlace.value) return `“${broadPlace.value.name}” is a whole ${broadPlace.value.scope === 'country' ? 'country' : 'region'}. Pick a city or neighbourhood.`;
     return '';
 });
 
@@ -214,6 +222,14 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
                     <div>
                         <h2 class="text-[15px] font-semibold tracking-tight">Area</h2>
                         <p class="mt-1 truncate text-sm text-surface-500" :title="form.place_label">{{ form.place_label || 'Pick a place or click the map' }}</p>
+                    </div>
+                    <div v-if="broadPlace" class="mb-4 flex items-start gap-2.5 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200" role="alert">
+                        <PhWarningCircle :size="18" weight="light" class="mt-px shrink-0" />
+                        <p>
+                            <span class="font-medium">“{{ broadPlace.name }}” is a whole {{ broadPlace.scope === 'country' ? 'country' : 'region' }}.</span>
+                            LeadForge searches a {{ form.radius_km }} km circle around its middle, which is usually empty countryside.
+                            Search for a city or neighbourhood, or click the map where you want to look.
+                        </p>
                     </div>
                     <AreaPicker v-model:lat="form.lat" v-model:lng="form.lng" v-model:radius-km="form.radius_km" :country="form.country" @place="onPlace" />
                 </div>

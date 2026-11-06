@@ -240,3 +240,20 @@ def test_own_server_skipped_outside_loaded_regions(tmp_path, monkeypatch):
     assert overpass.endpoints(24.2, 70.2)[0] == OWN
     assert OWN not in overpass.endpoints(51.5, -0.12)  # London: not loaded -> public mirrors only
     assert regions.covering_region(24.2, 70.2) == "test/square"
+
+
+def test_public_mirrors_share_one_time_budget_per_attempt():
+    """Live (search #13, Kansas): three mirrors timing out took ~3.5 min per attempt and held the only
+    worker. One attempt now stops trying more mirrors once its budget is spent; the retry comes later."""
+    clock = [0.0]
+    tried = []
+
+    def handler(request):
+        tried.append(str(request.url))
+        clock[0] += 95  # each mirror times out after ~90 s
+        raise httpx.ReadTimeout("slow", request=request)
+
+    overpass.reset_cooldowns()
+    with pytest.raises(Blocked):
+        overpass.fetch("[out:json];budget", transport=httpx.MockTransport(handler), monotonic=lambda: clock[0])
+    assert len(tried) == 2  # the budget (150 s) is spent after two slow mirrors
