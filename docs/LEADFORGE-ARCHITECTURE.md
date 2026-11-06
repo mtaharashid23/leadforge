@@ -817,6 +817,17 @@ Two new niches and cities, each run from a niche profile with Google Maps + our 
 
 **Verdict: pass on the stated gate** (≥ 60 % across two niches and above the rest), **with two caveats**: the labels are the agent's, so a user-labelled sample is still the stronger proof; and #12 alone stays below 60 %. Its top tier holds packaging and offset printers that match the profile's own synonyms ("promotional products", "screen printing") at full fit, which the rubric calls "maybe". That is a profile choice (drop the synonym, or confirm "packaging" as an exclusion), not something the score can know.
 
+**Independent check of the labels (same 60 leads, same rubric, no scores shown to anyone):** a second agent with none of this conversation's context, and Gemini (`gemini-flash-lite-latest`, live).
+
+| Labeller | Agreement with the first labeller | Top 20 % keep (95 % range) | Rest keep |
+|---|---|---|---|
+| First labeller (agent) | — | 17/24 = 71 % (51–85 %) | 19/36 = 53 % |
+| Second agent, blind | 90 %, Cohen's κ 0.82 | 17/24 = 71 % (51–85 %) | 19/36 = 53 % |
+| Gemini, blind | 77 %, κ 0.58 | 15/24 = 62 % (43–79 %) | 21/36 = 58 % |
+| Majority of the three | — | 17/24 = 71 % (51–85 %) | 19/36 = 53 % |
+
+The two agents never disagreed on a keep (only maybe vs reject), so the gate number does not hinge on one labeller's taste. Gemini is more lenient with generic print shops and harsher on some top leads; under its labels the gate still clears 60 % but the top tier is barely ahead of the rest. Honest limits: 24 top leads give a wide range (lower bound 51 %), so "≥ 60 %" is the measured rate, not yet proven at 95 % confidence (that needs roughly 70 labelled top leads); #12 stays near 50 % for every labeller; and a user-labelled sample remains the real proof.
+
 **Gate 2: scheduled run returns only unseen businesses.** Covered by `test_schedules.py`, and live: the weekly Johar Town pharmacy search found 38 new, then 38 found / 0 new on the re-run.
 
 **Bugs this run found and fixed:**
