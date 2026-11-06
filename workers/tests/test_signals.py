@@ -75,3 +75,35 @@ def test_record_upserts_one_row_per_evidence_and_rescore_uses_it(conn, workspace
     after = conn.execute("SELECT score, score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()
     assert after["score_breakdown"]["dims"]["timing"] == 5 and after["score"] > before["score"]
     assert signals.for_business(conn, bid)[0]["summary"] == "Hiring: machine operator"
+
+
+def test_enrich_site_records_hiring_signals_and_rescores(conn, workspace_id, monkeypatch):
+    from leadforge.enrich.crawl import CrawlResult, HomePage
+    from leadforge.enrich.extract import extract
+    from leadforge.jobs import enrich_site as es
+    from leadforge.runner.main import run_once
+
+    bid, params = _business(conn, workspace_id)
+    conn.execute("UPDATE businesses SET website='https://stitch.test/', domain='stitch.test' WHERE id=%s", (bid,))
+    sid = conn.execute("SELECT search_id FROM search_business WHERE business_id=%s", (bid,)).fetchone()["search_id"]
+    posted = (datetime.now(timezone.utc) - timedelta(days=6)).date().isoformat()
+    careers_html = ('<p>We are hiring!</p><script type="application/ld+json">'
+                    + json.dumps({"@type": "JobPosting", "title": "Digitizer", "datePosted": posted, "url": "https://stitch.test/careers/1"}) + "</script>")
+
+    def fake_crawl(url, region):
+        r = CrawlResult(status="ok", final_url="https://stitch.test/", pages=["https://stitch.test/", "https://stitch.test/careers"])
+        r.home = HomePage(html="<html><body>Stitch</body></html>", headers={}, cookies=set(), ttfb_ms=100, page_bytes=40)
+        r.extracted = extract(careers_html, "https://stitch.test/careers", region)
+        r.careers = ("https://stitch.test/careers", careers_html)
+        return r
+
+    monkeypatch.setattr(es, "crawl_site", fake_crawl)
+    monkeypatch.setattr(es.audit, "tls_info", lambda host: None)
+    conn.execute("INSERT INTO worker_jobs (workspace_id, search_id, type, payload, created_at, updated_at) VALUES (%s,%s,'enrich.site',%s,now(),now())",
+                 (workspace_id, sid, json.dumps({"search_id": sid, "business_id": bid})))
+    run_once(conn, "w1")
+
+    got = {(s["source"], s["summary"]) for s in signals.for_business(conn, bid)}
+    assert got == {("site", "Hiring: Digitizer"), ("site", "Careers page says it is hiring")}
+    b = conn.execute("SELECT score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()
+    assert b["score_breakdown"]["dims"]["timing"] == 5 and "Digitizer" in b["score_breakdown"]["reasons"]["timing"]

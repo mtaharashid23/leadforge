@@ -75,3 +75,17 @@ def test_whatsapp_rejects_truncated_numbers():
     from leadforge.enrich.extract import extract
     html = '<a href="https://wa.me/92329216">chat</a><a href="https://wa.me/923002296732">chat</a>'
     assert extract(html, "https://x.pk/", "PK").whatsapp == {"+923002296732"}
+
+
+def test_email_search_stays_fast_on_long_text_without_emails():
+    """Live (Austin run): a page whose text had a very long run of letters/digits froze the worker in the
+    email regex (quadratic scan). Only the text around each "@" is searched now."""
+    import time
+
+    from leadforge.enrich.extract import _emails_in
+
+    for text in ("a" * 200_000, "x@" + "a-" * 60_000, "x@" + "a." * 60_000, ("b" * 5000 + "@") * 40, " " * 300_000, "\n \t" * 100_000):
+        t = time.monotonic()
+        _emails_in(text)
+        assert time.monotonic() - t < 1.0, text[:20]
+    assert _emails_in("a" * 50_000 + " write to sales@stitch.pk or info [at] stitch [dot] pk " + "z" * 50_000) == {"sales@stitch.pk", "info@stitch.pk"}

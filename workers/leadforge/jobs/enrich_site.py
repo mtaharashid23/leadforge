@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 
 from urllib.parse import urlsplit
 
-from leadforge.enrich import audit, tech
+from leadforge import signals
+from leadforge.enrich import audit, hiring, tech
 from leadforge.enrich.crawl import crawl_site
 from leadforge.jobs.common import queue_verify
 from leadforge.resolve import normalize
@@ -61,6 +62,9 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
 
     result = crawl_site(biz["website"], p["country"])
     ctx.heartbeat()
+    # Hiring signals from the same crawl (+ one request per public ATS board it links to), before the write.
+    hiring_found = hiring.from_crawl(result) if result.status == "ok" else []
+    ctx.heartbeat()
     ex = result.extracted
     src_url = result.final_url or biz["website"]
     ws = job.workspace_id
@@ -110,5 +114,8 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         sets["provenance"] = json.dumps(prov)
         assignments = ", ".join(f"{k} = %({k})s" for k in sets)
         conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
+        for sig in hiring_found:
+            signals.record(conn, ws, biz["id"], "hiring", sig["source"], key=sig["key"], summary=sig["summary"],
+                           observed_at=sig["observed_at"], evidence_url=sig["evidence_url"], data=sig["data"])
         rescore(conn, biz["id"], p)
         queue_verify(conn, ws, job.search_id, biz["id"], "site")

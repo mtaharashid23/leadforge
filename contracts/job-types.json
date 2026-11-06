@@ -81,7 +81,7 @@
       }
     },
     "enrich.site": {
-      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores.",
+      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores. Also opens one careers/jobs page when linked and records hiring signals (JobPosting JSON-LD, careers page text, public ATS boards: Greenhouse, Lever, Ashby, Workable) in business_signals.",
       "payload": {
         "search_id": {
           "type": "integer"

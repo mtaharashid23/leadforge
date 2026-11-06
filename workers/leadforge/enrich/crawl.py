@@ -45,6 +45,7 @@ class CrawlResult:
     status: Status = "unreachable"
     final_url: str | None = None
     home: HomePage | None = None
+    careers: tuple[str, str] | None = None  # (url, html) of the one careers page opened, for hiring signals
 
 
 class _Fail(Exception):
@@ -168,6 +169,7 @@ def crawl_site(
 
         queue = [u for u in first.contact_links if u != final]
         seen = {final}
+        blocked = False
         while queue and len(result.pages) < MAX_PAGES:
             nxt = queue.pop(0)
             if nxt in seen:
@@ -177,10 +179,28 @@ def crawl_site(
                 page_url, page_body, _ = fetch(nxt, html_only=True, check_robots=True)
             except _Fail as f:
                 if f.status == "blocked":
+                    blocked = True
                     break  # stop hitting a host that is pushing back; keep what we have
                 continue
             if page_url in result.pages:
                 continue
             result.pages.append(page_url)
             result.extracted.merge(extract(page_body, page_url, region))
+
+        # One careers/jobs page on top of the contact pages (hiring signals); the first one that answers.
+        for link in [] if blocked else result.extracted.careers_links:
+            if link in seen:
+                continue
+            seen.add(link)
+            try:
+                page_url, page_body, _ = fetch(link, html_only=True, check_robots=True)
+            except _Fail as f:
+                if f.status == "blocked":
+                    break
+                continue
+            if page_url not in result.pages:
+                result.pages.append(page_url)
+            result.careers = (page_url, page_body)
+            result.extracted.merge(extract(page_body, page_url, region))
+            break
         return result

@@ -11,11 +11,14 @@ import phonenumbers
 import tldextract
 from selectolax.parser import HTMLParser
 
+from leadforge.enrich import hiring
+
 _TLD = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)  # bundled snapshot, never fetches
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")
-_AT_RE = re.compile(r"\s*[\[\(\{]\s*at\s*[\]\)\}]\s*", re.I)
-_DOT_RE = re.compile(r"\s*[\[\(\{]\s*(?:dot|punkt)\s*[\]\)\}]\s*", re.I)
+# Bounded whitespace on purpose: an unbounded leading \s* is quadratic on long blank runs in page text.
+_AT_RE = re.compile(r"\s{0,3}[\[\(\{]\s{0,3}at\s{0,3}[\]\)\}]\s{0,3}", re.I)
+_DOT_RE = re.compile(r"\s{0,3}[\[\(\{]\s{0,3}(?:dot|punkt)\s{0,3}[\]\)\}]\s{0,3}", re.I)
 _JUNK_EMAIL_PARTS = ("example.", "sentry", "wixpress", "@2x", "@3x", "u003e", "your@", "name@domain.")
 _ASSET_EXT = (
     ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".bmp", ".avif",
@@ -46,6 +49,8 @@ class Extracted:
     socials: dict[str, str] = field(default_factory=dict)
     jsonld: list[dict] = field(default_factory=list)
     contact_links: list[str] = field(default_factory=list)
+    careers_links: list[str] = field(default_factory=list)
+    ats_boards: set[tuple[str, str]] = field(default_factory=set)
 
     def merge(self, other: "Extracted") -> None:
         self.emails |= other.emails
@@ -57,6 +62,10 @@ class Extracted:
         for u in other.contact_links:
             if u not in self.contact_links:
                 self.contact_links.append(u)
+        for u in other.careers_links:
+            if u not in self.careers_links:
+                self.careers_links.append(u)
+        self.ats_boards |= other.ats_boards
 
 
 def decode_cfemail(hexstr: str) -> str | None:
@@ -82,8 +91,19 @@ def _clean_email(raw: str) -> str | None:
 
 
 def _emails_in(text: str) -> set[str]:
+    """Emails in visible text. The regex runs only on a window around each "@" (64 chars before: the
+    longest legal local part; 255 after: the longest domain): scanning a whole page made long runs of
+    letters/digits quadratic and froze the worker on one site."""
     text = _DOT_RE.sub(".", _AT_RE.sub("@", text))
-    return {e for m in EMAIL_RE.findall(text) if (e := _clean_email(m))}
+    found: set[str] = set()
+    at = text.find("@")
+    while at != -1:
+        window = text[max(0, at - 64): at + 256]
+        for m in EMAIL_RE.finditer(window):
+            if m.start() <= at - max(0, at - 64) < m.end() and (e := _clean_email(m.group())):
+                found.add(e)
+        at = text.find("@", at + 1)
+    return found
 
 
 def _to_e164(raw: str, region: str | None) -> str | None:
@@ -213,7 +233,16 @@ def extract(html: str, base_url: str, region: str | None) -> Extracted:
         else:
             absolute = urljoin(base_url, href).split("#")[0]
             sp = urlsplit(absolute)
-            if (
+            if board := hiring.ats_board(absolute):
+                out.ats_boards.add(board)
+            elif (
+                sp.scheme in ("http", "https")
+                and _same_site(sp.hostname or "", base_host)
+                and hiring.is_careers_link(sp.path, a.text() or "")
+            ):
+                if absolute not in out.careers_links:
+                    out.careers_links.append(absolute)
+            elif (
                 sp.scheme in ("http", "https")
                 and _same_site(sp.hostname or "", base_host)
                 and (_CONTACT_RE.search(sp.path) or _CONTACT_RE.search(a.text() or ""))
