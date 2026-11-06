@@ -4,8 +4,12 @@
  * 1. Open your Google Sheet → Extensions → Apps Script, paste this file, save.
  * 2. Change SHARED_KEY below to a long random text.
  * 3. Deploy → New deployment → type "Web app" → Execute as: Me, Who has access: Anyone → Deploy.
- * 4. Copy the web app URL, add ?key=<your SHARED_KEY> to it, and paste it in
- *    LeadForge → Integrations → Google Sheets.
+ *    The first time, Google asks you to authorize it: Review permissions → your account → Advanced →
+ *    "Go to … (unsafe)" → Allow (it is your own script, writing only to this sheet).
+ * 4. Check it: open the web app URL in a private/incognito window. It must say "LeadForge sheet is live".
+ *    "Access denied" means "Who has access" is not Anyone (or the change was not deployed).
+ * 5. Add ?key=<your SHARED_KEY> to the URL and paste it in LeadForge → Integrations → Google Sheets.
+ * After editing this script, deploy again: Deploy → Manage deployments → edit → Version: New version.
  *
  * Every send appends one row per lead to the "Leads" tab (created on first use). Rows with an id that is
  * already in the sheet are skipped, so sending the same search twice does not duplicate rows.
@@ -13,6 +17,11 @@
 const SHARED_KEY = 'change-me-to-a-long-random-text';
 const COLUMNS = ['id', 'name', 'category', 'phone', 'phone_verdict', 'email', 'email_verdict', 'whatsapp', 'website', 'address',
   'rating', 'score', 'tier', 'status', 'facebook', 'instagram', 'linkedin', 'sources', 'lat', 'lng', 'icebreaker'];
+
+// Lets you (and LeadForge) check the deployment is public. Shows nothing from the sheet.
+function doGet() {
+  return json_({ ok: true, message: 'LeadForge sheet is live' });
+}
 
 function doPost(e) {
   if (!e || !e.parameter || e.parameter.key !== SHARED_KEY) {
