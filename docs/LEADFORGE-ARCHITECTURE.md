@@ -745,3 +745,19 @@ Full table with licences and decisions: [research/07-github-ranking-findings.md]
 - **Ideas only:** Scrapling's adaptive selectors (parser resilience) — never its stealth features.
 - **Avoid:** Firecrawl (AGPL), stealth/AI-browser agents, logged-in social crawlers, GPL search engines.
 - No open-source lead engine exists in the rankings → our own Maps engine, crawler, verifier and resolver remain the differentiator.
+
+---
+
+## 31. Phase 1 gate result (2026-11-06)
+
+Niche "dentist", Karachi centre, 8 km radius, Google Maps engine (public Overpass was overloaded; OSM tiles cancelled).
+
+| Check | Result | Target |
+|---|---|---|
+| Deduped leads | 374 (2 keywords) → **430** (5 keywords, 30 min); **446 unique** across both runs | ≥ 500 or documented reason |
+| Field accuracy | 50 random leads × 7 checks = 350/350 internal checks pass; 2/2 spot-checked on Google Maps match exactly (name, phone, rating, address) | ≥ 95 % |
+| Duplicates | 16 shared-phone groups; most are one doctor/chain at different addresses (separate valid locations). True same-place duplicates ≈ 3–4 / 430 (< 1 %) | < 3 % |
+| Email on sites with a website | 69 / 106 = 65 % | ≥ 30 % |
+| Google blocks | 0 | 0 unhandled |
+
+**Verdict: pass with a documented reason for the lead count.** Two independent runs (2 vs 5 keywords) converge on ~450 Google-listed dental businesses inside this 8 km circle, so 500 is above the market size there, not an engine limit. Remaining same-place duplicates (same coordinates, different names) are exactly what Phase 2 fuzzy matching (name + PostGIS 150 m) targets. Known gaps carried to Phase 2: Maps listing no longer exposes review counts; OSM needs a self-hosted Overpass; emails are found, not yet SMTP-verified.
