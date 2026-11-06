@@ -104,8 +104,17 @@ class ProfileApiTest extends TestCase
         $this->assertNull($p->fresh()->suggestions);
     }
 
+    public function test_ai_status_reads_config_and_never_exposes_keys(): void
+    {
+        config(['services.llm.mode' => 'api', 'services.llm.gemini.key' => 'test-secret-gemini-key']);
+        $res = $this->actingAs($this->makeUser('viewer'))->spa()->getJson('/api/v1/ai/status')->assertOk();
+        $res->assertJsonPath('data.mode', 'api')->assertJsonPath('data.active', true)->assertJsonPath('data.providers.1.configured', true);
+        $this->assertStringNotContainsString('test-secret-gemini-key', $res->getContent());
+    }
+
     public function test_ai_status_never_exposes_keys(): void
     {
+        config(['services.llm.mode' => 'off']);
         $viewer = $this->makeUser('viewer');
         $res = $this->actingAs($viewer)->spa()->getJson('/api/v1/ai/status')->assertOk();
         $res->assertJsonPath('data.mode', 'off')->assertJsonPath('data.active', false)->assertJsonCount(3, 'data.providers');

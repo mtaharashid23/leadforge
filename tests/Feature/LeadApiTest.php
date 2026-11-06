@@ -195,6 +195,10 @@ class LeadApiTest extends TestCase
         $this->assertStringContainsString('website design and redesign', $a);
         $this->assertStringContainsString("isn't easy to use on a phone", $b);
         $this->assertSame('template', $noSite->fresh()->icebreaker['source']);
+        config(['services.llm.mode' => 'off']);
         $this->actingAs($owner)->spa()->postJson("/api/v1/leads/{$noSite->id}/icebreaker", ['mode' => 'ai'])->assertStatus(422);
+        config(['services.llm.mode' => 'api', 'services.llm.gemini.key' => 'k']);
+        $this->actingAs($owner)->spa()->postJson("/api/v1/leads/{$noSite->id}/icebreaker", ['mode' => 'ai'])->assertStatus(202);
+        $this->assertSame(1, \App\Models\WorkerJob::where('type', 'ai.icebreaker')->count());
     }
 }

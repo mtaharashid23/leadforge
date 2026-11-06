@@ -109,3 +109,41 @@ def test_ai_fit_post_stage_overrides_unsure_rule_fit(conn, workspace_id, monkeyp
     b = conn.execute("SELECT ai_fit, score_breakdown FROM businesses").fetchone()
     assert b["ai_fit"]["fit"] == 4 and b["score_breakdown"]["dims"]["fit"] == 4
     assert b["score_breakdown"]["reasons"]["fit"].startswith("AI:")
+
+
+def test_ai_fit_hit_by_a_rate_limit_finishes_later_without_holding_the_search(conn, workspace_id, monkeypatch):
+    """Live (Gemini free tier): one HTTP 429 put the provider in cooldown and the other ~130 unsure leads
+    were silently skipped. Now the rest is picked up by a late job once the cooldown is over."""
+    from leadforge.common.models import SourceRecord
+    from leadforge.resolve.merge import upsert_business
+    from leadforge.runner import searches
+
+    gateway.reset()
+    monkeypatch.setenv("LLM_MODE", "local")
+    monkeypatch.setenv("LOCAL_LLM_URL", "http://ollama:11434/v1")
+    params = {"keywords": ["embroidery shop"], "lat": 25.2, "lng": 55.27, "radius_km": 1, "country": "AE", "sources": ["osm"],
+              "profile": {"id": 1, "name": "E", "offer": "Embroidery digitizing", "synonyms": [], "exclusions": [], "need_signals": []}}
+    sid = conn.execute("INSERT INTO searches (workspace_id, type, status, params, created_at, updated_at) VALUES (%s,'leads','running',%s,now(),now()) RETURNING id",
+                       (workspace_id, json.dumps(params))).fetchone()["id"]
+    for i, name in enumerate(["Gulf Uniforms Trading", "Sharp Tailoring"]):
+        bid, _ = upsert_business(conn, workspace_id, sid, SourceRecord(source="osm", source_id=f"node/{i}", name=name,
+                                 categories=["clothes"], lat=25.2 + i * 0.001, lng=55.27, extra={}), "AE")
+        searches.rescore(conn, bid, params)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(gateway.httpx, "Client", lambda **kw: real_client(**{**kw, "transport": httpx.MockTransport(
+        lambda r: httpx.Response(429, headers={"retry-after": "30"}))}))
+    searches.maybe_finish(conn, sid)
+    run_once(conn, "w1")  # ai.fit: rate limited
+
+    late = conn.execute("SELECT search_id, payload, run_after > now() AS later FROM worker_jobs WHERE type='ai.fit' AND status='queued'").fetchone()
+    assert late is not None and late["search_id"] is None and late["payload"]["search_id"] == sid and late["later"]
+    run_once(conn, "w1")  # the search carries on: next post-stage
+    assert conn.execute("SELECT count(*) AS n FROM worker_jobs WHERE search_id=%s AND type='resolve.fuzzy'", (sid,)).fetchone()["n"] == 1
+
+    gateway.reset()  # cooldown over
+    monkeypatch.setattr(gateway.httpx, "Client", lambda **kw: real_client(**{**kw, "transport": httpx.MockTransport(
+        lambda r: chat('{"fit": 4, "reason": "makes uniforms"}'))}))
+    conn.execute("UPDATE worker_jobs SET run_after = now(), priority = 0 WHERE type='ai.fit' AND status='queued'")
+    run_once(conn, "w1")
+    assert conn.execute("SELECT count(*) AS n FROM businesses WHERE ai_fit IS NOT NULL").fetchone()["n"] == 2

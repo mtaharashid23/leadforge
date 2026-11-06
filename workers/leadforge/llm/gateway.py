@@ -55,12 +55,25 @@ def providers() -> list[Provider]:
                                 os.environ["GROQ_API_KEY"]))
         elif name == "gemini" and os.environ.get("GEMINI_API_KEY"):
             out.append(Provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-                                os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-lite"), os.environ["GEMINI_API_KEY"]))
+                                os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest"), os.environ["GEMINI_API_KEY"]))
     return out
 
 
 def enabled() -> bool:
     return bool(providers())
+
+
+def available(monotonic: Callable[[], float] = time.monotonic) -> bool:
+    """At least one configured provider is not cooling down after a rate limit or outage."""
+    now = monotonic()
+    return any(_cooldown.get(p.name, (0.0, 0.0))[0] <= now for p in providers())
+
+
+def cooldown_left(monotonic: Callable[[], float] = time.monotonic) -> float:
+    """Seconds until the first configured provider can be asked again (0 when one is free)."""
+    now = monotonic()
+    waits = [max(0.0, _cooldown.get(p.name, (0.0, 0.0))[0] - now) for p in providers()]
+    return min(waits) if waits else 0.0
 
 
 _cooldown: dict[str, tuple[float, float]] = {}

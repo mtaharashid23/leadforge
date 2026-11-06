@@ -8,6 +8,7 @@ use App\Models\Business;
 use App\Models\Search;
 use App\Queries\LeadQuery;
 use App\Support\Icebreaker;
+use App\Support\Llm;
 use App\Support\Suppression;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,9 +46,7 @@ class LeadController extends Controller
         $search = Search::inWorkspace($b->workspace_id)
             ->whereIn('id', DB::table('search_business')->where('business_id', $b->id)->select('search_id'))->latest('id')->first();
         if ($data['mode'] === 'ai') {
-            $mode = strtolower((string) env('LLM_MODE', 'off'));
-            $ready = ($mode === 'api' && (filled(env('GROQ_API_KEY')) || filled(env('GEMINI_API_KEY')))) || ($mode === 'local' && filled(env('LOCAL_LLM_URL')));
-            abort_unless($ready, 422, 'AI is off. Add a free Groq or Gemini key (or a local model) to use it; the template opener always works.');
+            abort_unless(Llm::ready(), 422, 'AI is off. Add a free Groq or Gemini key (or a local model) to use it; the template opener always works.');
             DB::table('worker_jobs')->insert([
                 'workspace_id' => $b->workspace_id, 'search_id' => $search?->id, 'type' => 'ai.icebreaker',
                 'payload' => json_encode(['business_id' => $b->id, 'search_id' => $search?->id]), 'created_at' => now(), 'updated_at' => now(),

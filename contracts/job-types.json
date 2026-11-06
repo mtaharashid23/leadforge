@@ -180,10 +180,14 @@
       }
     },
     "ai.fit": {
-      "description": "Post-stage: AI judges leads whose rule fit was unsure (needs LLM_MODE and a profile offer). No-op otherwise.",
+      "description": "Post-stage: AI judges leads whose rule fit was unsure (needs LLM_MODE and a profile offer). No-op otherwise. If every AI provider is rate limited it queues a late ai.fit (search_id NULL, payload.search_id set, up to 10 rounds) so the search is not held up.",
       "payload": {
         "search_id": {
           "type": "integer"
+        },
+        "late": {
+          "type": "integer",
+          "optional": true
         }
       }
     },

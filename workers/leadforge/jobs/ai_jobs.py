@@ -13,6 +13,8 @@ from leadforge.runner.registry import handler
 from leadforge.runner.searches import load, rescore
 
 AI_FIT_MAX_PER_SEARCH = 150  # unsure leads judged per search; keeps free-tier quotas safe
+AI_FIT_LATE_ROUNDS = 10  # follow-up jobs after rate limits before the rest stays on rule fit
+PRIORITY_AI_LATE = 190
 
 
 @handler("profile.suggest")
@@ -57,7 +59,9 @@ def ai_icebreaker(ctx: Ctx, job: Job) -> None:
 def ai_fit(ctx: Ctx, job: Job) -> None:
     """After enrichment: ask the AI about leads whose rule fit is unsure (partial or no keyword match)."""
     conn = ctx.conn
-    search = load(conn, job.search_id, job.workspace_id)
+    # A late job (after a rate limit) is not tied to the search's lifecycle, so it carries the id in its payload.
+    search_id = job.search_id or int(job.payload["search_id"])
+    search = load(conn, search_id, job.workspace_id)
     params = search["params"]
     prof = profiles.profile(params)
     if not gateway.enabled() or not prof.get("offer"):
@@ -67,13 +71,29 @@ def ai_fit(ctx: Ctx, job: Job) -> None:
             WHERE sb.search_id = %s AND b.status <> 'suppressed' AND b.ai_fit IS NULL
               AND COALESCE((b.score_breakdown->'dims'->>'fit')::int, 0) < 5
             ORDER BY b.score DESC LIMIT %s""",
-        (job.search_id, AI_FIT_MAX_PER_SEARCH),
+        (search_id, AI_FIT_MAX_PER_SEARCH),
     ).fetchall()
     for biz in rows:
         verdict = tasks.classify_fit(conn, job.workspace_id, dict(biz), {**prof, "ideal_customer": prof.get("ideal_customer")})
         ctx.heartbeat()
+        if verdict is None and not gateway.available():
+            _queue_late(conn, job, search_id)  # free-tier rate limit: finish the rest after the cooldown
+            return
         if verdict is None:
-            continue
+            continue  # this lead's answer was unusable; its rule fit stands
         conn.execute("UPDATE businesses SET ai_fit = %s WHERE id = %s",
                      (json.dumps({**verdict, "at": datetime.now(timezone.utc).isoformat()}), biz["id"]))
         rescore(conn, biz["id"], params)
+
+
+def _queue_late(conn, job: Job, search_id: int) -> None:
+    n = int(job.payload.get("late", 0)) + 1
+    if n > AI_FIT_LATE_ROUNDS:
+        return
+    wait = max(60, int(gateway.cooldown_left()) + 5)
+    conn.execute(
+        """INSERT INTO worker_jobs (workspace_id, search_id, type, payload, priority, run_after, idempotency_key, created_at, updated_at)
+           VALUES (%s, NULL, 'ai.fit', %s, %s, now() + make_interval(secs => %s), %s, now(), now())
+           ON CONFLICT (idempotency_key) DO NOTHING""",
+        (job.workspace_id, json.dumps({"search_id": search_id, "late": n}), PRIORITY_AI_LATE, wait, f"ai.fit-late:{search_id}:{n}"),
+    )
