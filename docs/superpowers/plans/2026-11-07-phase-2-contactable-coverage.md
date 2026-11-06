@@ -102,7 +102,7 @@
 
 **Files:** `connectors/fsq/{__init__,extract,query}.py`, `jobs/fsq_area.py`, resolver cascade adds `fsq_id`, `scripts/fsq_extract.py` (country extract → local parquet).
 
-- [x] Tests on a tiny parquet fixture (name/category match, circle, closed places dropped, job, missing-extract note). Live extract waits for the user's Hugging Face token.
+- [x] Tests on a tiny parquet fixture (name/category match, circle, closed places dropped, job, missing-extract note). Live extract done 2026-11-07 (PK, 60,510 open places, release 2026-10-15); phrase keywords also match on distinctive words.
 
 ### Task 9: Maps Full mode for selected leads
 

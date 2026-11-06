@@ -20,7 +20,7 @@ import duckdb
 
 from leadforge.connectors.fsq.query import COLUMNS, DATA_DIR
 
-DEFAULT_RELEASE = "2026-01-12"
+DEFAULT_RELEASE = "2026-10-15"
 
 
 def main() -> int:

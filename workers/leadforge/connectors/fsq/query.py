@@ -32,6 +32,24 @@ def _labels(value) -> list[str]:
     return out
 
 
+# Too generic to match on their own ("beauty salon" must not pull in every "... centre").
+_STOP = frozenset({"the", "and", "shop", "store", "centre", "center", "services", "service", "company", "best", "near", "clinic"})
+
+
+def match_words(keywords: list[str]) -> list[str]:
+    """Each keyword phrase plus its distinctive words: "beauty salon" -> ["beauty salon", "beauty", "salon"].
+    Foursquare labels are short ("Hair Salon"), so whole-phrase matching alone misses most places."""
+    out: list[str] = []
+    for k in keywords:
+        k = (k or "").strip().lower()
+        if not k:
+            continue
+        for w in [k, *k.split()]:
+            if (w == k or (len(w) >= 4 and w not in _STOP)) and w not in out:
+                out.append(w)
+    return out
+
+
 def search(country: str, lat: float, lng: float, radius_m: float, keywords: list[str], path: Path | None = None) -> list[SourceRecord]:
     """Open places inside the circle whose name or category matches any keyword."""
     import duckdb  # imported lazily so the rest of the worker does not need it loaded
@@ -39,7 +57,7 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
     path = path or extract_path(country)
     d_lat = radius_m / 111_320
     d_lng = radius_m / (111_320 * max(0.01, math.cos(math.radians(lat))))
-    words = [k.strip().lower() for k in keywords if k and k.strip()]
+    words = match_words(keywords)
     if not words:
         return []
     match = " OR ".join(["lower(name) LIKE ?", "lower(array_to_string(fsq_category_labels, ' ')) LIKE ?"] * len(words))

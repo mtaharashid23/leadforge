@@ -31,7 +31,8 @@ the and of & a an at by in on pvt private ltd limited co company llc inc corp gr
 dr doctor drs prof professor dentist dental dentistry clinic clinics hospital medical centre center care health surgery surgeon
 orthodontic orthodontics aesthetic aesthetics cosmetic skin laser diagnostic lab laboratory pharmacy chemist
 restaurant restaurants cafe café coffee bakery bakers sweets food foods kitchen grill bbq dhaba hotel inn resort
-salon saloon parlour parlor beauty spa barber gym fitness club studio academy school college institute
+salon saloon parlour parlor beauty spa barber barbers hair hairdresser unisex men mens women ladies gents grooming lounge
+signature bridal makeover nails gym fitness club studio academy school college institute
 store shop shops mart market traders trading enterprises services service solutions agency office
 branch main new old official best top city town road street block phase sector plaza mall tower
 karachi lahore islamabad rawalpindi gulberg clifton dha defence johar town bahria pakistan pk
@@ -84,7 +85,9 @@ def name_similarity(a: str | None, b: str | None) -> float:
     # "Aylanto" vs "Aylanto Gulberg": one name contains the other's distinctive words. Capped at
     # 0.8 so containment alone can never reach the auto-merge threshold.
     if small and (wa <= wb or wb <= wa) and len("".join(small)) >= 4:
-        sim = max(sim, 0.8)
+        # Two or more distinctive words fully inside the other name ("Hadiqa Kiani") is stronger evidence
+        # than one, but stays under the 0.9 near-identical bonus so containment never auto-merges alone.
+        sim = max(sim, 0.88 if len(small) >= 2 else 0.8)
     return round(sim, 3)
 
 
@@ -154,6 +157,12 @@ def run(conn: psycopg.Connection, workspace_id: int, search_id: int) -> RunResul
     result.pairs = len(scored)
     for (a_id, b_id), f in scored:
         if f["score"] < REVIEW_AT:
+            # A pair that no longer scores high enough (matcher improved, data changed) leaves the queue.
+            conn.execute(
+                """UPDATE merge_candidates SET status = 'superseded', score = %s, features = %s, updated_at = now()
+                    WHERE workspace_id = %s AND business_a_id = %s AND business_b_id = %s AND status = 'pending'""",
+                (f["score"], json.dumps(f), workspace_id, a_id, b_id),
+            )
             continue
         with conn.transaction():
             alive = conn.execute("SELECT count(*) AS n FROM businesses WHERE id IN (%s, %s)", (a_id, b_id)).fetchone()["n"]

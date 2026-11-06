@@ -36,6 +36,9 @@ services:
       VERIFIER_MODE: ${VERIFIER_MODE:-dns}
       # Our own Overpass (profile "osm") is tried first; public mirrors stay as fallback.
       OVERPASS_URL: ${OVERPASS_URL:-http://overpass/api/interpreter}
+      # Free Hugging Face read token for the one-time Foursquare extract (scripts/fsq_extract.py).
+      # Lives only in the git-ignored .env; never logged or stored elsewhere.
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - ./workers:/app
     stop_grace_period: 10s

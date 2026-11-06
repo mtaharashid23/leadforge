@@ -55,6 +55,10 @@ def test_name_similarity_handles_spacing_and_containment():
     assert fuzzy.name_similarity("Chaikhana", "Chai Khana Gulberg") >= 0.8
     assert fuzzy.name_similarity("Cafe Aylanto", "Aylanto Gulberg") >= 0.8
     assert fuzzy.name_similarity("Monal Restaurant", "Cosa Nostra Restaurant") < 0.3
+    # salon niche (Lahore, 2026-11-07): generic trade words must not make two salons look alike
+    assert fuzzy.name_similarity("Defence Hair Salon", "Deluxe Hair Saloon") < 0.5
+    assert fuzzy.name_similarity("Godian", "Godian Hair Saloon") >= 0.95
+    assert fuzzy.name_similarity("Hadiqa Kiani Signature Saloon (HKS)", "Hadiqa Kiani Salon") >= 0.88
 
 
 def test_score_rules():
@@ -161,3 +165,14 @@ def test_unmerge_restores_snapshot(conn, workspace_id, search):
     assert conn.execute("SELECT undone_at FROM merge_log").fetchone()["undone_at"] is not None
     assert conn.execute("SELECT status FROM merge_candidates").fetchone()["status"] == "rejected"
     assert fuzzy.run(conn, workspace_id, search).auto_merged == 0  # an undone merge is never redone automatically
+
+
+def test_pending_pair_that_no_longer_scores_leaves_the_queue(conn, workspace_id, search):
+    add(conn, workspace_id, search, maps(1, "Cafe Aylanto"))
+    add(conn, workspace_id, search, maps(2, "Cafe Aylanto Gulberg", north_m=8))
+    fuzzy.run(conn, workspace_id, search)
+    conn.execute("UPDATE businesses SET name = 'Monal' WHERE google_data_id = '0x1:0x2'")
+
+    fuzzy.run(conn, workspace_id, search)
+
+    assert conn.execute("SELECT status FROM merge_candidates").fetchone()["status"] == "superseded"

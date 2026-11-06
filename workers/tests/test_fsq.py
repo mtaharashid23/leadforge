@@ -42,6 +42,12 @@ def test_search_matches_name_or_category_inside_circle_open_only(extract):
     assert fsq.available("pk") and not fsq.available("AE")
 
 
+def test_phrase_keywords_match_on_their_distinctive_words(extract):
+    assert fsq.match_words(["beauty salon", "Fitness Center"]) == ["beauty salon", "beauty", "salon", "fitness center", "fitness"]
+    recs = fsq.search("PK", 33.6938, 73.0652, 1000, ["fitness center"])
+    assert {r.source_id for r in recs} == {"f2"}  # "Shape Up Fitness": the phrase is absent, the word matches
+
+
 def test_fsq_job_upserts_and_missing_extract_leaves_a_note(conn, workspace_id, extract):
     params = {"keywords": ["gym"], "lat": 33.6938, "lng": 73.0652, "radius_km": 1, "country": "PK", "sources": ["fsq"]}
     sid = conn.execute("INSERT INTO searches (workspace_id, type, params, created_at, updated_at) VALUES (%s,'leads',%s,now(),now()) RETURNING id",
