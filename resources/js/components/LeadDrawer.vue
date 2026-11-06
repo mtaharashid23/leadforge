@@ -9,10 +9,11 @@ import { useToast } from 'primevue/usetoast';
 import { computed, ref, watch } from 'vue';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
+import FeedbackButtons from './FeedbackButtons.vue';
 import VerdictBadge from './VerdictBadge.vue';
 
-const props = defineProps({ leadId: { type: Number, default: null } });
-const emit = defineEmits(['close', 'changed', 'removed']);
+const props = defineProps({ leadId: { type: Number, default: null }, searchId: { type: Number, default: null } });
+const emit = defineEmits(['close', 'changed', 'removed', 'feedback']);
 
 const auth = useAuthStore();
 const toast = useToast();
@@ -60,6 +61,35 @@ const dims = computed(() => DIMS.map((d) => ({
     reason: readable(lead.value?.score_breakdown?.reasons?.[d.key] ?? ''),
 })));
 const provisional = computed(() => lead.value?.score_breakdown?.provisional === true);
+const learned = computed(() => lead.value?.score_breakdown?.learned ?? null);
+
+// Opener (icebreaker): the template version is instant and free; the AI one is queued when a provider is on.
+const writing = ref('');
+async function writeOpener(mode) {
+    const id = lead.value.id;
+    writing.value = mode;
+    try {
+        const { data } = await http.post(`/leads/${id}/icebreaker`, { mode });
+        if (mode === 'template') {
+            lead.value.icebreaker = data.data;
+            return;
+        }
+        const before = lead.value.icebreaker?.at;
+        for (let i = 0; i < 20 && props.leadId === id; i++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            const fresh = (await http.get(`/leads/${id}`)).data.data;
+            if (fresh.icebreaker?.source === 'ai' && fresh.icebreaker.at !== before) {
+                lead.value.icebreaker = fresh.icebreaker;
+                return;
+            }
+        }
+        toast.add({ severity: 'info', summary: 'Still writing', detail: 'The AI opener is taking long; try again shortly.', life: 3500 });
+    } catch (e) {
+        toast.add({ severity: 'error', summary: 'No opener', detail: e.response?.data?.message ?? 'Try again.', life: 5000 });
+    } finally {
+        writing.value = '';
+    }
+}
 
 const ISSUE = {
     no_https: 'No HTTPS', ssl_invalid: 'SSL certificate invalid', ssl_expiring: 'SSL expires soon', no_viewport: 'Not mobile-friendly',
@@ -179,6 +209,10 @@ async function run(action) {
                                 </p>
                             </div>
                         </div>
+                        <p v-if="learned && learned.adjustment" class="text-xs text-surface-500">
+                            Your feedback moved this score <span class="font-medium" :class="learned.adjustment > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'">{{ learned.adjustment > 0 ? '+' : '' }}{{ learned.adjustment }}</span>
+                            (learned from {{ learned.labels }} labels)
+                        </p>
                         <ul class="space-y-1.5" aria-label="Score breakdown">
                             <li v-for="d in dims" :key="d.key" class="grid grid-cols-[4.5rem_1fr] items-center gap-3 text-[13px]">
                                 <span class="text-surface-500">{{ d.label }}</span>
@@ -190,6 +224,11 @@ async function run(action) {
                                 </div>
                             </li>
                         </ul>
+                    </div>
+
+                    <div v-if="auth.can('leads.edit')" class="space-y-2">
+                        <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">Is this a good lead for you?</h3>
+                        <FeedbackButtons :lead-id="lead.id" :search-id="searchId" :feedback="lead.feedback" @changed="(fb) => ((lead.feedback = fb), emit('feedback', lead.id, fb))" />
                     </div>
 
                     <div class="flex items-center justify-between gap-3">
@@ -222,6 +261,24 @@ async function run(action) {
                                 {{ lead.enrich_status === 'pending' ? 'Still checking the website for contacts…' : 'No public contact found yet.' }}
                             </li>
                         </ul>
+                    </div>
+
+                    <!-- Opener -->
+                    <div v-if="auth.can('leads.edit')" class="space-y-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">First message</h3>
+                            <div class="flex gap-1">
+                                <button type="button" class="ghost-btn !h-8 text-xs" :disabled="!!writing" @click="writeOpener('template')">{{ writing === 'template' ? 'Writing…' : lead.icebreaker ? 'Rewrite' : 'Write opener' }}</button>
+                                <button type="button" class="ghost-btn !h-8 text-xs" :disabled="!!writing" title="Needs a free AI key or local model" @click="writeOpener('ai')">{{ writing === 'ai' ? 'AI writing…' : 'AI version' }}</button>
+                            </div>
+                        </div>
+                        <div v-if="lead.icebreaker" class="flex items-start gap-2 rounded-2xl bg-black/[0.03] p-3 text-sm leading-relaxed dark:bg-white/[0.04]">
+                            <p class="flex-1">{{ lead.icebreaker.text }}</p>
+                            <button type="button" class="ghost-btn h-8 w-8 shrink-0 justify-center px-0" :aria-label="'Copy opener'" @click="copy(lead.icebreaker.text)">
+                                <component :is="copied === lead.icebreaker.text ? PhCheck : PhCopy" :size="15" weight="light" />
+                            </button>
+                        </div>
+                        <p v-if="lead.icebreaker" class="text-[11px] text-surface-500">{{ lead.icebreaker.source === 'ai' ? 'Written by AI from the facts above' : 'Built from the facts above' }} · edit before sending</p>
                     </div>
 
                     <!-- Opening hours + Full mode -->

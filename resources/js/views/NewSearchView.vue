@@ -1,29 +1,33 @@
 <script setup>
-import { PhArrowLeft, PhArrowUpRight, PhGoogleLogo, PhMapPin, PhMapTrifold, PhWarningCircle, PhX } from '@phosphor-icons/vue';
+import { PhArrowLeft, PhArrowUpRight, PhGoogleLogo, PhMapPin, PhMapTrifold, PhPencilSimple, PhWarningCircle, PhX } from '@phosphor-icons/vue';
 import { useToast } from 'primevue/usetoast';
-import { computed, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { fieldErrors, http } from '../api/http';
 import AreaPicker from '../components/AreaPicker.vue';
 import CountrySelect from '../components/CountrySelect.vue';
+import { useAuthStore } from '../stores/auth';
 
 const router = useRouter();
 const toast = useToast();
 
-const PRESETS = [
-    { id: 'dentist', label: 'Dentists', keywords: ['dentist', 'dental clinic'] },
-    { id: 'restaurant', label: 'Restaurants', keywords: ['restaurant'] },
-    { id: 'salon', label: 'Salons', keywords: ['beauty salon', 'hair salon'] },
-    { id: 'clinic', label: 'Clinics', keywords: ['clinic', 'doctor'] },
-    { id: 'real estate', label: 'Real estate', keywords: ['real estate agency'] },
-    { id: 'gym', label: 'Gyms', keywords: ['gym', 'fitness center'] },
-    { id: 'embroidery', label: 'Embroidery & print', keywords: ['embroidery shop', 'screen printing'] },
-    { id: 'lawyer', label: 'Law firms', keywords: ['lawyer', 'law firm'] },
-];
+const auth = useAuthStore();
+// Niche profiles (spec §6): what the user sells and who buys it. Picking one fills the keywords and also
+// sends its synonyms, exclusions and need signals with the search.
+const profiles = ref([]);
+const profilesError = ref('');
+onMounted(async () => {
+    try {
+        profiles.value = (await http.get('/profiles')).data.data;
+    } catch {
+        profilesError.value = 'Profiles could not be loaded; keywords still work.';
+    }
+});
+const activeProfile = computed(() => profiles.value.find((x) => x.id === form.profile_id) ?? null);
 
 const form = reactive({
     keywords: ['dentist', 'dental clinic'],
-    preset: 'dentist',
+    profile_id: null,
     lat: 24.8607,
     lng: 67.0011,
     radius_km: 3,
@@ -32,6 +36,11 @@ const form = reactive({
     sources: ['maps', 'osm'],
 });
 const draft = ref('');
+// Repeat: a saved search re-runs on its own and lists only businesses never seen before as "new".
+const REPEAT = [
+    { id: '', label: 'Once' }, { id: 'daily', label: 'Every day' }, { id: 'weekly', label: 'Every week' }, { id: 'monthly', label: 'Every month' },
+];
+const repeat = ref('');
 const errors = ref({});
 const submitting = ref(false);
 
@@ -39,15 +48,17 @@ function addKeyword() {
     const parts = draft.value.split(',').map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 2);
     for (const p of parts) if (!form.keywords.includes(p) && form.keywords.length < 5) form.keywords.push(p);
     draft.value = '';
-    form.preset = null;
 }
 function removeKeyword(k) {
     form.keywords = form.keywords.filter((x) => x !== k);
-    form.preset = null;
 }
-function applyPreset(p) {
-    form.keywords = [...p.keywords];
-    form.preset = p.id;
+function applyProfile(p) {
+    if (form.profile_id === p.id) {
+        form.profile_id = null; // second click: back to plain keywords
+        return;
+    }
+    form.profile_id = p.id;
+    form.keywords = p.keywords.slice(0, 5);
 }
 function toggleSource(s) {
     form.sources = form.sources.includes(s) ? form.sources.filter((x) => x !== s) : [...form.sources, s];
@@ -57,12 +68,28 @@ function onPlace(r) {
     form.place_label = r.label;
 }
 
-// Rough planning numbers: ~2 km starting cells; dense areas split further, so this is a floor.
+// Planning numbers, mirroring the worker: ~2 km starting cells (workers/leadforge/connectors/maps/grid.py),
+// each Google query = keywords + up to 2 profile synonyms. Busy cells zoom in (up to 4 more page loads
+// each), so the honest answer is a range. ~4.5 s per page load at the polite pace (measured).
+const MAPS_SECONDS = 4.5;
 const estimate = computed(() => {
-    const cells = Math.max(1, Math.round((Math.PI * form.radius_km ** 2) / 4));
-    const searches = form.sources.includes('maps') ? cells * form.keywords.length : 0;
-    const minutes = Math.max(1, Math.round((searches * 3.5) / 60));
-    return { searches, minutes };
+    const radiusM = form.radius_km * 1000;
+    const n = Math.max(1, Math.ceil((2 * radiusM) / 2000));
+    const size = (2 * radiusM) / n;
+    let cells = 0;
+    for (let row = 0; row < n; row++) {
+        for (let col = 0; col < n; col++) {
+            const ny = Math.max(Math.abs(-radiusM + (row + 0.5) * size) - size / 2, 0);
+            const nx = Math.max(Math.abs(-radiusM + (col + 0.5) * size) - size / 2, 0);
+            if (Math.hypot(nx, ny) <= radiusM) cells++;
+        }
+    }
+    const extra = Math.min(2, (activeProfile.value?.synonyms ?? []).filter((x) => !form.keywords.includes(x)).length);
+    const queries = form.sources.includes('maps') ? form.keywords.length + extra : 0;
+    const low = cells * queries;
+    const high = low * 5;
+    const mins = (k) => Math.max(1, Math.round((k * MAPS_SECONDS) / 60));
+    return { low, high, minLow: mins(low), minHigh: mins(high), queries };
 });
 
 const clientError = computed(() => {
@@ -78,9 +105,17 @@ async function submit() {
     submitting.value = true;
     errors.value = {};
     try {
-        const { data } = await http.post('/searches', { type: 'leads', params: { ...form, country: form.country.toUpperCase() } });
+        const params = { ...form, country: form.country.toUpperCase() };
+        let searchId;
+        if (repeat.value) {
+            const name = `${form.keywords.join(', ')}${form.place_label ? ' · ' + form.place_label.split(',')[0] : ''}`.slice(0, 120);
+            const { data } = await http.post('/saved-searches', { name, frequency: repeat.value, params });
+            searchId = data.data.first_search.id;
+        } else {
+            searchId = (await http.post('/searches', { type: 'leads', params })).data.data.id;
+        }
         toast.add({ severity: 'success', summary: 'Search started', detail: 'Workers are looking for businesses now.', life: 3000 });
-        router.push({ name: 'search', params: { id: data.data.id } });
+        router.push({ name: 'search', params: { id: searchId } });
     } catch (e) {
         errors.value = fieldErrors(e);
         if (!Object.keys(errors.value).length) {
@@ -101,7 +136,7 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
         <div class="animate-rise">
             <span class="eyebrow">New search</span>
             <h1 class="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Who are you looking for?</h1>
-            <p class="mt-2 max-w-xl text-[15px] text-surface-500">Pick a niche and draw the area. LeadForge searches Google Maps and OpenStreetMap, merges duplicates, then checks each website for contacts.</p>
+            <p class="mt-2 max-w-xl text-[15px] text-surface-500">Pick a niche and draw the area. LeadForge searches Google Maps, OpenStreetMap and Foursquare, merges duplicates, then checks each website for contacts.</p>
         </div>
 
         <form class="grid gap-4 lg:grid-cols-12" novalidate @submit.prevent="submit">
@@ -110,10 +145,23 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
                 <div class="bezel-core h-full space-y-6 p-6">
                     <div>
                         <h2 class="text-[15px] font-semibold tracking-tight">Niche</h2>
-                        <p class="mt-1 text-sm text-surface-500">Start from a preset or type your own keywords (up to 5).</p>
+                        <p class="mt-1 text-sm text-surface-500">Pick what you sell, or just type keywords (up to 5).</p>
                     </div>
-                    <div class="flex flex-wrap gap-2" role="group" aria-label="Presets">
-                        <button v-for="p in PRESETS" :key="p.id" type="button" class="chip-toggle" :aria-pressed="form.preset === p.id" @click="applyPreset(p)">{{ p.label }}</button>
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[13px] font-medium">Profile</span>
+                            <RouterLink v-if="auth.can('profiles.manage')" :to="{ name: 'profiles' }" class="ghost-btn !h-7 text-xs"><PhPencilSimple :size="13" weight="light" /> Manage</RouterLink>
+                        </div>
+                        <div class="flex flex-wrap gap-2" role="group" aria-label="Niche profiles">
+                            <button v-for="p in profiles" :key="p.id" type="button" class="chip-toggle" :aria-pressed="form.profile_id === p.id" @click="applyProfile(p)">{{ p.name }}</button>
+                            <span v-if="!profiles.length && !profilesError" class="h-8 w-48 animate-pulse rounded-full bg-black/5 dark:bg-white/5" aria-hidden="true" />
+                        </div>
+                        <p v-if="profilesError" class="text-xs text-amber-700 dark:text-amber-300">{{ profilesError }}</p>
+                        <div v-if="activeProfile" class="space-y-1 rounded-xl bg-primary-500/[0.06] px-3 py-2.5 text-xs text-surface-600 dark:text-surface-300" aria-live="polite">
+                            <p v-if="activeProfile.offer"><span class="text-surface-500">You sell:</span> {{ activeProfile.offer }}</p>
+                            <p v-if="activeProfile.synonyms.length"><span class="text-surface-500">Also searches:</span> {{ activeProfile.synonyms.join(', ') }}</p>
+                            <p v-if="activeProfile.exclusions.length"><span class="text-surface-500">Skips:</span> {{ activeProfile.exclusions.join(', ') }}</p>
+                        </div>
                     </div>
                     <div class="space-y-2">
                         <label for="kw" class="text-[13px] font-medium">Keywords</label>
@@ -145,6 +193,14 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
                     </div>
 
                     <div class="space-y-2">
+                        <span id="repeat-label" class="text-[13px] font-medium">Repeat</span>
+                        <div class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="repeat-label">
+                            <button v-for="r in REPEAT" :key="r.id" type="button" role="radio" class="chip-toggle" :aria-checked="repeat === r.id" :aria-pressed="repeat === r.id" @click="repeat = r.id">{{ r.label }}</button>
+                        </div>
+                        <p class="text-xs text-surface-500">Repeating searches run on their own and mark businesses you have never seen as <em>new</em>.</p>
+                    </div>
+
+                    <div class="space-y-2">
                         <label for="country" class="text-[13px] font-medium">Country</label>
                         <CountrySelect v-model="form.country" input-id="country" :invalid="!!errors['params.country']" aria-describedby="country-help" />
                         <p id="country-help" class="text-xs text-surface-500">Sets phone formats and Google's region, and focuses place search. Picked automatically when you choose a place.</p>
@@ -168,9 +224,11 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
                 <div class="bezel-core flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                     <div class="text-sm">
                         <p v-if="clientError || firstError" class="flex items-center gap-2 text-red-600 dark:text-red-400" role="alert"><PhWarningCircle :size="17" weight="light" /> {{ clientError || firstError }}</p>
+                        <p v-else-if="!estimate.queries" class="text-surface-500">OpenStreetMap and Foursquare only · usually under a minute.</p>
                         <p v-else class="text-surface-500">
-                            About <span class="tabular font-mono text-surface-800 dark:text-surface-100">{{ estimate.searches }}</span> map searches ·
-                            <span class="tabular font-mono text-surface-800 dark:text-surface-100">~{{ estimate.minutes }} min</span> at a polite pace. Dense areas take longer.
+                            <span class="tabular font-mono text-surface-800 dark:text-surface-100">{{ estimate.low }}–{{ estimate.high }}</span> Google Maps page loads ·
+                            <span class="tabular font-mono text-surface-800 dark:text-surface-100">~{{ estimate.minLow === estimate.minHigh ? estimate.minLow : `${estimate.minLow}–${estimate.minHigh}` }} min</span> at a polite pace.
+                            <span class="block text-xs">Busy areas zoom in for more results, so the higher number is likelier in a city centre.</span>
                         </p>
                     </div>
                     <button type="submit" class="pill-btn justify-between sm:min-w-[12rem]" :disabled="submitting || !!clientError">

@@ -1,11 +1,13 @@
 <script setup>
-import { PhCrown, PhDownloadSimple, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPhone, PhSealCheck, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
+import { PhCrown, PhDownloadSimple, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPaperPlaneTilt, PhPhone, PhSealCheck, PhSparkle, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
+import { useToast } from 'primevue/usetoast';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Select from 'primevue/select';
 import { computed, reactive, ref, watch } from 'vue';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
+import FeedbackButtons from './FeedbackButtons.vue';
 import LeadDrawer from './LeadDrawer.vue';
 import VerdictBadge from './VerdictBadge.vue';
 
@@ -14,8 +16,28 @@ const props = defineProps({
     searchId: { type: Number, required: true },
     refreshKey: { type: [Number, String], default: 0 },
     openRequest: { type: Object, default: null }, // { id, at } from the map: open that lead's drawer
+    scheduled: { type: Boolean, default: false }, // a run of a saved search: offer "new this run"
 });
 
+const emit = defineEmits(['feedback']);
+const toast = useToast();
+// Send the filtered leads to one of the workspace's integrations (webhook, Sheets, HubSpot, Pipedrive, Instantly).
+const integrations = ref([]);
+const sendOpen = ref(false);
+const pushing = ref(false);
+http.get('/integrations').then(({ data }) => (integrations.value = data.data.filter((i) => i.active))).catch(() => {});
+async function push(i) {
+    sendOpen.value = false;
+    pushing.value = true;
+    try {
+        const { data } = await http.post(`/searches/${props.searchId}/push`, { ...params.value, page: undefined, integration_id: i.id });
+        toast.add({ severity: 'success', summary: `Sent to ${i.name}`, detail: data.data.message, life: 4000 });
+    } catch (e) {
+        toast.add({ severity: 'error', summary: `Not sent to ${i.name}`, detail: e.response?.data?.data?.message ?? 'Try again.', life: 5000 });
+    } finally {
+        pushing.value = false;
+    }
+}
 const auth = useAuthStore();
 const rows = ref([]);
 const total = ref(0);
@@ -25,7 +47,7 @@ const error = ref('');
 const openId = ref(null);
 
 const BOOLS = ['has_email', 'deliverable_email', 'has_phone', 'verified_phone', 'has_whatsapp', 'has_website'];
-const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), min_rating: false, top_tier: false, q: '', sort: '-score' });
+const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), new_only: false, min_rating: false, top_tier: false, q: '', sort: '-score' });
 const SORTS = [
     { label: 'Best score', value: '-score' },
     { label: 'Highest rated', value: '-rating' },
@@ -48,6 +70,7 @@ const params = computed(() => {
     for (const c of BOOLS) if (filters[c]) p[c] = 1;
     if (filters.min_rating) p.min_rating = 4;
     if (filters.top_tier) p.tier = ['strong', 'promising'];
+    if (filters.new_only) p.new_only = 1;
     if (filters.q.trim()) p.q = filters.q.trim();
     return p;
 });
@@ -83,7 +106,7 @@ watch(() => filters.q, () => {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => ((page.value = 1), load()), 350);
 });
-watch(() => [filters.sort, filters.min_rating, filters.top_tier, ...BOOLS.map((k) => filters[k])], () => {
+watch(() => [filters.sort, filters.min_rating, filters.top_tier, filters.new_only, ...BOOLS.map((k) => filters[k])], () => {
     page.value = 1;
     load();
 });
@@ -99,6 +122,11 @@ function onChanged({ id, status }) {
     const r = rows.value.find((x) => x.id === id);
     if (r) r.status = status;
 }
+function onFeedback(id, fb) {
+    const r = rows.value.find((x) => x.id === id);
+    if (r) r.feedback = fb;
+    emit('feedback');
+}
 function onRemoved(id) {
     rows.value = rows.value.filter((x) => x.id !== id);
     total.value = Math.max(0, total.value - 1);
@@ -110,7 +138,8 @@ const contactsOf = (r) => ({
     whatsapp: r.contacts?.some((c) => c.kind === 'whatsapp'),
 });
 const TIER = { strong: 'Strong', promising: 'Promising', plausible: 'Plausible', low: 'Low' };
-const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.trim());
+const visibleChips = computed(() => (props.scheduled ? [{ key: 'new_only', label: 'New this run', icon: PhSparkle }, ...chips] : chips));
+const anyFilter = computed(() => visibleChips.value.some((c) => filters[c.key]) || filters.q.trim());
 </script>
 
 <template>
@@ -127,13 +156,23 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
                         </div>
                         <Select v-model="filters.sort" :options="SORTS" option-label="label" option-value="value" class="h-9 w-40" aria-label="Sort leads" />
                         <template v-if="auth.can('exports.run')">
+                            <div v-if="integrations.length" class="relative">
+                                <button type="button" class="ghost-btn ring-1 ring-black/10 dark:ring-white/10" :disabled="!total || pushing" aria-haspopup="menu" :aria-expanded="sendOpen" @click="sendOpen = !sendOpen">
+                                    <PhPaperPlaneTilt :size="16" weight="light" /> {{ pushing ? 'Sending…' : 'Send to' }}
+                                </button>
+                                <ul v-if="sendOpen" class="glass absolute right-0 top-11 z-30 w-56 rounded-2xl p-1.5 shadow-xl" role="menu">
+                                    <li v-for="i in integrations" :key="i.id" role="none">
+                                        <button type="button" role="menuitem" class="w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-primary-500/10" @click="push(i)">{{ i.name }} <span class="text-xs text-surface-500">· {{ total > 1000 ? 'first 1000' : total }} leads</span></button>
+                                    </li>
+                                </ul>
+                            </div>
                             <a :href="exportHref('csv')" class="ghost-btn ring-1 ring-black/10 dark:ring-white/10" :class="!total && 'pointer-events-none opacity-50'" :aria-disabled="!total"><PhDownloadSimple :size="16" weight="light" /> CSV</a>
                             <a :href="exportHref('xlsx')" class="ghost-btn ring-1 ring-black/10 dark:ring-white/10" :class="!total && 'pointer-events-none opacity-50'" :aria-disabled="!total"><PhDownloadSimple :size="16" weight="light" /> Excel</a>
                         </template>
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2" role="group" aria-label="Filters">
-                    <button v-for="c in chips" :key="c.key" type="button" class="chip-toggle !h-8" :aria-pressed="filters[c.key]" @click="filters[c.key] = !filters[c.key]">
+                    <button v-for="c in visibleChips" :key="c.key" type="button" class="chip-toggle !h-8" :aria-pressed="filters[c.key]" @click="filters[c.key] = !filters[c.key]">
                         <component :is="c.icon" :size="14" weight="light" /> {{ c.label }}
                     </button>
                 </div>
@@ -198,13 +237,18 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
                                 <PhWhatsappLogo v-if="contactsOf(data).whatsapp" :size="14" weight="fill" class="text-emerald-500" aria-label="WhatsApp" />
                                 <VerdictBadge v-if="data.phone_verdict === 'verified'" verdict="verified" compact /></p>
                             <p v-if="!contactsOf(data).email && !data.phone" class="text-xs text-surface-500">{{ data.enrich_status === 'pending' ? 'Checking…' : '—' }}</p>
+                            <p class="mt-0.5 flex items-center gap-1.5 text-xs" :class="data.domain ? 'text-surface-600 dark:text-surface-300' : 'text-surface-400'">
+                                <PhGlobe :size="14" weight="light" class="shrink-0 text-surface-400" /> <span class="truncate" style="max-width: 15rem">{{ data.domain || 'No website' }}</span>
+                            </p>
                         </template>
                     </Column>
-                    <Column header="Website" style="width: 11rem" header-class="hidden xl:table-cell" body-class="hidden xl:table-cell">
-                        <template #body="{ data }"><span class="block truncate text-[13px]" :class="!data.domain && 'text-surface-500'" style="max-width: 10rem">{{ data.domain || 'None' }}</span></template>
-                    </Column>
-                    <Column header="Rating" style="width: 6rem" header-class="hidden lg:table-cell" body-class="hidden lg:table-cell">
+                    <Column header="Rating" style="width: 6rem" header-class="hidden xl:table-cell" body-class="hidden xl:table-cell">
                         <template #body="{ data }"><span v-if="data.rating" class="tabular flex items-center gap-1 font-mono text-[13px]"><PhStar :size="13" weight="fill" class="text-amber-400" /> {{ data.rating }}</span><span v-else class="text-surface-500">—</span></template>
+                    </Column>
+                    <Column v-if="auth.can('leads.edit')" header="Keep?" style="width: 7rem" header-class="hidden lg:table-cell" body-class="hidden lg:table-cell">
+                        <template #body="{ data }">
+                            <FeedbackButtons :lead-id="data.id" :search-id="searchId" :feedback="data.feedback" compact @changed="(fb) => onFeedback(data.id, fb)" />
+                        </template>
                     </Column>
                     <Column header="Score" style="width: 7.5rem">
                         <template #body="{ data }">
@@ -227,7 +271,7 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
         </div>
     </div>
 
-    <LeadDrawer :lead-id="openId" @close="openId = null" @changed="onChanged" @removed="onRemoved" />
+    <LeadDrawer :lead-id="openId" :search-id="searchId" @close="openId = null" @changed="onChanged" @removed="onRemoved" @feedback="onFeedback" />
 </template>
 
 <style scoped>
@@ -238,10 +282,10 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--p-surface-500);
-    padding: 0.75rem 1.5rem;
+    padding: 0.75rem 1.25rem;
 }
 .lf-table :deep(.p-datatable-tbody > tr) { background: transparent; transition: background-color 200ms var(--ease-forge); }
-.lf-table :deep(.p-datatable-tbody > tr > td) { padding: 0.85rem 1.5rem; border-color: rgb(0 0 0 / 0.05); vertical-align: top; }
+.lf-table :deep(.p-datatable-tbody > tr > td) { padding: 0.85rem 1.25rem; border-color: rgb(0 0 0 / 0.05); vertical-align: top; }
 :global(.app-dark) .lf-table :deep(.p-datatable-tbody > tr > td) { border-color: rgb(255 255 255 / 0.05); }
 .lf-table :deep(.p-datatable-tbody > tr:hover) { background: rgb(217 98 44 / 0.05) !important; }
 </style>

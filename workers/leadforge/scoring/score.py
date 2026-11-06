@@ -8,7 +8,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-MODEL_VERSION = "v1"
+from leadforge.common.terms import FILLER
+
+MODEL_VERSION = "v2"
 WEIGHTS = {"fit": 25, "need": 25, "timing": 20, "reach": 15, "size": 15}
 TIERS = [(80, "strong"), (65, "promising"), (50, "plausible")]
 PROVISIONAL_BELOW = 0.6
@@ -32,7 +34,9 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def _fit(biz: dict, keywords: list[str]) -> tuple[int | None, str]:
+def _fit(biz: dict, keywords: list[str], exclusion: str | None = None) -> tuple[int | None, str]:
+    if exclusion:
+        return 0, f"excluded by “{exclusion}”"
     if not keywords:
         return None, "no keywords"
     hay = " ".join([biz.get("name") or "", *(biz.get("categories") or [])]).lower()
@@ -41,9 +45,52 @@ def _fit(biz: dict, keywords: list[str]) -> tuple[int | None, str]:
         kw = kw.lower().strip()
         if kw and kw in hay:
             return 5, f"matches “{kw}”"
-        if _words(kw) & _words(hay):
+        if (_words(kw) - FILLER) & _words(hay):
             best = 3
     return best, "partial keyword match" if best else "no keyword in name or category"
+
+
+SIGNAL_LABEL = {"no_website": "no website", "site_issues": "website issues", "no_analytics": "no analytics",
+                "no_booking": "no online booking", "low_rating": "low rating", "no_social": "no social profiles"}
+
+
+def _signal(name: str, biz: dict, contacts: list[dict]) -> int | None:
+    """Strength 1-5 of one need signal, or None when we cannot tell yet."""
+    no_site = not biz.get("website") and biz.get("enrich_note") == "no website"
+    audit = biz.get("site_audit") or {}
+    issues = audit.get("issues")
+    tech = biz.get("tech") or []
+    if name == "no_website":
+        return 5 if no_site else (1 if biz.get("website") else None)
+    if name == "site_issues":
+        if no_site:
+            return None
+        if biz.get("website") and biz.get("enrich_note") == "unreachable":
+            return 4
+        return None if issues is None else (1 if not issues else min(5, 1 + len(issues)))
+    if name == "no_analytics":
+        return None if issues is None else (4 if "no_analytics" in issues else 1)
+    if name == "no_booking":
+        if no_site:
+            return 4
+        return None if issues is None else (1 if any(t.get("category") == "booking" for t in tech) else 4)
+    if name == "low_rating":
+        r = biz.get("rating")
+        return None if r is None else (5 if float(r) < 3.5 else 4 if float(r) < 4.0 else 1)
+    if name == "no_social":
+        return 1 if any(c["kind"] == "social" for c in contacts) else 3
+    return None
+
+
+def _need_from_signals(biz: dict, contacts: list[dict], signals: list[str]) -> tuple[int | None, str]:
+    if not signals:
+        return None, "this offer has no need signals"
+    measured = [(s, v) for s in signals if (v := _signal(s, biz, contacts)) is not None]
+    if not measured:
+        return None, "not measured yet"
+    best = max(v for _, v in measured)
+    strong = [SIGNAL_LABEL.get(s, s) for s, v in measured if v >= 4]
+    return best, ", ".join(strong) if strong else "no clear need"
 
 
 def _need(biz: dict) -> tuple[int | None, str]:
@@ -82,9 +129,16 @@ def _size(biz: dict) -> tuple[int | None, str]:
     return None, "no size signal"
 
 
-def score(biz: dict[str, Any], contacts: list[dict[str, Any]], keywords: list[str]) -> ScoreResult:
+def score(biz: dict[str, Any], contacts: list[dict[str, Any]], keywords: list[str], *,
+          need_signals: list[str] | None = None, exclusion: str | None = None) -> ScoreResult:
+    """`need_signals` comes from the search's niche profile; None keeps the default (website problems)."""
+    need = _need(biz) if need_signals is None else _need_from_signals(biz, contacts, need_signals)
+    fit = _fit(biz, keywords, exclusion)
+    ai = biz.get("ai_fit") or {}
+    if not exclusion and isinstance(ai.get("fit"), int) and (fit[0] is None or fit[0] < 5):
+        fit = (ai["fit"], f"AI: {ai.get('reason', '')}".strip())  # rules were unsure; the AI read the business
     dims: dict[str, tuple[int | None, str]] = {
-        "fit": _fit(biz, keywords), "need": _need(biz), "timing": (None, "intent signals arrive in Phase 3"),
+        "fit": fit, "need": need, "timing": (None, "intent signals arrive in Phase 4"),
         "reach": _reach(biz, contacts), "size": _size(biz),
     }
     parts = {k: v[0] for k, v in dims.items()}

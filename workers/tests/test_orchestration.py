@@ -31,7 +31,7 @@ def leads_search(conn, workspace_id):
 def finish_post_stages(conn, sid):
     """After the last discovery/enrich job the search runs dedupe, then coverage, before it is done."""
     assert conn.execute("SELECT status FROM searches WHERE id=%s", (sid,)).fetchone()["status"] == "running"
-    for stage in ("resolve.fuzzy", "coverage.compute"):
+    for stage in ("ai.fit", "resolve.fuzzy", "coverage.compute", "coverage.boost"):
         assert [j["type"] for j in jobs(conn, sid) if j["status"] == "queued"] == [stage]
         run_once(conn, "w1")
 
@@ -187,8 +187,10 @@ def test_reaped_last_job_still_finishes_search(conn, leads_search):
     run_once(conn, "w1")  # the reaper kills the job; as the last one it queues the dedupe stage, which runs right away
 
     assert conn.execute("SELECT status FROM worker_jobs WHERE type='osm.area'").fetchone()["status"] == "dead"
-    assert conn.execute("SELECT status FROM worker_jobs WHERE type='resolve.fuzzy'").fetchone()["status"] == "done"
+    assert conn.execute("SELECT status FROM worker_jobs WHERE type='ai.fit'").fetchone()["status"] == "done"
+    run_once(conn, "w1")  # resolve.fuzzy
     run_once(conn, "w1")  # coverage.compute
+    run_once(conn, "w1")  # coverage.boost (nothing weak + capped -> done)
     assert conn.execute("SELECT status FROM searches WHERE id=%s", (leads_search,)).fetchone()["status"] == "done"
 
 
@@ -228,7 +230,7 @@ def test_enrich_site_stores_contacts_and_rescores(conn, leads_search, monkeypatc
     b = conn.execute("SELECT email, email_verdict, phone_verdict, enrich_status, score, score_breakdown FROM businesses").fetchone()
     assert b["email"] == "hello@care1.pk" and b["enrich_status"] == "done"
     assert b["email_verdict"] == "likely_valid" and b["phone_verdict"] == "plausible"
-    assert b["score_breakdown"]["dims"]["reach"] == 4 and b["score_breakdown"]["model"] == "v1"
+    assert b["score_breakdown"]["dims"]["reach"] == 4 and b["score_breakdown"]["model"] == "v2"
     c = conn.execute("SELECT verdict, confidence, verify_detail FROM business_contacts WHERE kind='email'").fetchone()
     assert c["verdict"] == "likely_valid" and c["verify_detail"]["mode"] == "dns"
     kinds = {r["kind"] for r in conn.execute("SELECT kind FROM business_contacts")}

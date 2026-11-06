@@ -17,7 +17,7 @@ merges duplicates into one record per business, checks the contacts and ranks wh
 ![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20PostGIS-336791?style=flat-square&logo=postgresql&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-installable-d9622c?style=flat-square&logo=pwa&logoColor=white)
-![Status](https://img.shields.io/badge/status-Phase%202%20complete-17171b?style=flat-square)
+![Status](https://img.shields.io/badge/status-Phase%203%20complete-17171b?style=flat-square)
 
 <br />
 
@@ -85,8 +85,12 @@ Lead tools rent you someone else's database, charge per contact, and still miss 
 | Own Overpass server for OpenStreetMap (cache, cooldowns, public mirrors as fallback) | **Shipped** |
 | Foursquare OS Places connector (local country extract, needs a free Hugging Face token) | **Shipped** |
 | Google Maps Full mode per lead (opening hours, missing phone/website) | **Shipped** |
-| Niche profiles, AI query expansion, scoring with feedback learning | Phase 3 |
-| Exports: CSV/XLSX, Google Sheets, webhooks, HubSpot, Pipedrive, Instantly | Phase 3 |
+| Niche profiles (offer, synonyms, exclusions, need signals) with multilingual suggestions | **Shipped** |
+| Free AI gateway (Groq / Gemini / local), off by default, rule fallbacks everywhere | **Shipped** |
+| Feedback learning: keep / maybe / reject → score adjusts (±10), suggested exclusions | **Shipped** |
+| Pipeline board, saved searches on a schedule with new-only, notifications | **Shipped** |
+| Openers (template, or AI), coverage boost for weak cells | **Shipped** |
+| Exports: CSV/XLSX, signed webhook, Google Sheets (Apps Script), HubSpot, Pipedrive, Instantly | **Shipped** |
 | Intent signals: Meta Ad Library, hiring posts, Common Crawl, review mining | Phase 4 |
 
 ## Architecture
@@ -173,6 +177,8 @@ php artisan leadforge:osm-regions rebuild    # monthly refresh
 Workers ask it only for searches inside a loaded region (Geofabrik border files) and use the public mirrors elsewhere.
 
 Foursquare OS Places (optional, free): accept the dataset terms on Hugging Face, create a read token and put `HF_TOKEN=...` in `.env`. The first search in a country downloads that country's extract automatically (a few minutes, once; refreshed after 45 days) into `workers/data/fsq/` (git-ignored); every search after that runs offline.
+
+Free AI (optional; everything works without it): put `LLM_MODE=api` plus a free `GROQ_API_KEY` (console.groq.com) and/or `GEMINI_API_KEY` (aistudio.google.com) in `.env`, or `LLM_MODE=local` with `LOCAL_LLM_URL=http://host.docker.internal:11434/v1` for Ollama. Then restart the worker. AI adds keyword suggestions, a fit check for leads the rules are unsure about, and AI-written openers; emails and phone numbers are removed before any text leaves your machine.
 
 Test database: `php artisan migrate --env=testing` (`.env.testing` points only at `leadforge_test`). Never run `migrate:fresh` without checking which database it targets.
 </details>

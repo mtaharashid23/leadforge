@@ -84,3 +84,17 @@ def test_job_goes_dead_and_search_fails(conn, make_job):
 
 def test_run_once_returns_false_when_idle(conn):
     assert run_once(conn, "w1") is False
+
+
+def test_older_search_finishes_before_a_newer_search_takes_the_worker(conn, make_job):
+    """Priorities order work inside one search; across searches the one started first goes first,
+    so a newer search's Google cells never starve an older search's website checks."""
+    older = make_job("enrich.site", {"business_id": 1})
+    conn.execute("UPDATE worker_jobs SET priority = 150 WHERE id = %s", (older["id"],))
+    newer = make_job("maps.cell", {"query": "x"})
+    conn.execute("UPDATE worker_jobs SET priority = 100 WHERE id = %s", (newer["id"],))
+    loose = make_job("profile.suggest", {}, with_search=False)  # no search: quick, user is waiting
+
+    order = [queue.claim(conn, "w1")[0].id for _ in range(3)]
+
+    assert order == [loose["id"], older["id"], newer["id"]]

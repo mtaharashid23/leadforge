@@ -25,6 +25,9 @@ def extract(tmp_path, monkeypatch):
         ("f3", "Closed Gym", 33.6939, 73.0653, None, None, None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Gym"], "2024-01-01"),
         ("f4", "Far Gym", 33.80, 73.20, None, None, None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Gym"], None),
         ("f5", "Savour Foods", 33.6940, 73.0655, None, None, None, None, "PK", None, None, None, ["Dining and Drinking > Restaurant"], None),
+        ("f6", "Pesto", 33.6941, 73.0656, None, None, None, None, "PK", None, None, None, ["Dining and Drinking > Restaurant > Italian Restaurant"], None),
+        ("f7", "Khan Motors", 33.6942, 73.0657, None, None, None, None, "PK", None, None, None, ["Business and Professional Services > Automotive Service > Automotive Repair Shop"], None),
+        ("f8", "Shield Pest Control", 33.6943, 73.0658, None, None, None, None, "PK", None, None, None, ["Business and Professional Services > Home Improvement Service > Pest Control Service"], None),
     ]
     con.executemany("INSERT INTO p VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     con.execute(f"COPY p TO '{path.as_posix()}' (FORMAT PARQUET)")
@@ -118,3 +121,12 @@ def test_stale_extract_is_refreshed(extract, monkeypatch):
     old = time.time() - (fx.MAX_AGE_DAYS + 1) * 86400
     os.utime(extract, (old, old))
     assert fx.is_stale(extract)
+
+
+def test_words_match_whole_words_and_trade_neutral_words_never_match_alone(extract):
+    """Live gate run: "pest control" pulled in "Pesto" and "Budapest", and "ac repair" every car workshop."""
+    assert fsq.match_words(["pest control", "ac repair", "promotional products", "custom embroidery"]) == [
+        "pest control", "pest", "ac repair", "promotional products", "promotional", "custom embroidery", "embroidery"]
+    recs = fsq.search("PK", 33.6938, 73.0652, 1000, ["pest control", "ac repair"])
+    assert {r.source_id for r in recs} == {"f8"}
+    assert {r.source_id for r in fsq.search("PK", 33.6938, 73.0652, 1000, ["gyms"])} == {"f1", "f2"}  # plural keyword still finds "Gym"

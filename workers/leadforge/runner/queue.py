@@ -77,7 +77,7 @@ UPDATE worker_jobs
         SELECT id FROM worker_jobs
          WHERE (status = 'queued' AND run_after <= now())
             OR (status = 'running' AND locked_until < now() AND attempts < max_attempts)
-         ORDER BY priority, id
+         ORDER BY search_id NULLS FIRST, priority, id  -- oldest search first; priority orders work inside it
          FOR UPDATE SKIP LOCKED
          LIMIT %(limit)s)
 RETURNING *

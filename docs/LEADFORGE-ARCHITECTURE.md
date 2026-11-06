@@ -332,7 +332,7 @@ Source: 02 §2, §4.3–4.4.
 
 - `score = Σ dim/5 × weight` + `learned_adjustment` (±10 cap). Tiers: ≥80 strong, ≥65 promising, ≥50 plausible, < 50 hidden by default.
 - Har score ke saath `model_version`, `caps_applied`, aur **evidence links** (kis review/ad/post se signal mila) — UI drawer mein dikhenge.
-- **Feedback learning:** keep/maybe/reject + reason chips (too big, wrong industry, wrong geo, already has site...). Per-feature smoothed log-odds `w = log((keep+1+0.5·maybe)/(reject+1))`, 5+ feedback ke baad active. Query steering: positive features boost, `avoid` terms negative keywords. Agle run se pehle "kya badla" diff dikhao. Ek reject kabhi poori industry ka rule nahi banta bina user confirm ke.
+- **Feedback learning:** keep/maybe/reject + reason chips (too big, wrong industry, wrong geo, already has site...). Per-feature smoothed log-odds, workspace ke apne keep-rate ke muqable mein: `w = odds(g, r) − odds(G, R)`, `odds(x, y) = log((x + 2p)/(y + 2(1−p)))`, `g = keep + ½·maybe`, `p = (G+1)/(G+R+2)` (jo feature har lead mein ho — jaise Google source — woh ~0 seekhta hai), 5+ feedback ke baad active. Query steering: positive features boost, `avoid` terms negative keywords. Agle run se pehle "kya badla" diff dikhao. Ek reject kabhi poori industry ka rule nahi banta bina user confirm ke.
 - Baad mein (outcome data aane pe): replied/won pe logistic regression → opt-in re-weighted model.
 
 ---
@@ -372,7 +372,7 @@ Indexes: `businesses` pe GIST(geog), GIN(name_norm gin_trgm_ops), UNIQUE(workspa
 ## 12. Laravel ↔ Python contract
 
 - **Laravel likhta hai:** `searches` row + pehla `jobs` row (`type=orchestrate_search`) ek transaction mein.
-- **Python runner:** `SELECT ... FROM jobs WHERE status='queued' AND run_after<=now() ORDER BY priority, id FOR UPDATE SKIP LOCKED LIMIT n` → `running` → kaam → child jobs insert (same transaction mein result ke saath) → `done`/`failed`. Lease timeout pe stuck jobs requeue.
+- **Python runner:** `SELECT ... FROM jobs WHERE status='queued' AND run_after<=now() ORDER BY search_id NULLS FIRST, priority, id FOR UPDATE SKIP LOCKED LIMIT n` (pehle shuru hui search pehle khatam; priority sirf search ke andar order karti hai) → `running` → kaam → child jobs insert (same transaction mein result ke saath) → `done`/`failed`. Lease timeout pe stuck jobs requeue.
 - **Progress:** Python `PUBLISH progress:{search_id} {json}` → Laravel SSE endpoint `GET /api/searches/{id}/stream` subscribe karke browser ko bhejta hai.
 - **Job types:** `orchestrate_search`, `maps_cell`, `osm_area`, `fsq_area`, `registry_area`, `search_footprint`, `resolve`, `crawl_site`, `extract`, `techdetect`, `audit`, `email_discover`, `email_verify`, `score`, `export`, `canary`, `recheck_saved_list`.
 - **Schema ownership:** Laravel migrations hi DDL ke malik; Python SQLAlchemy Core (ya psycopg) sirf read/write, apni migrations nahi. Shared enum/status values ek `contracts/` folder (JSON Schema) mein, dono taraf tests.
@@ -797,3 +797,33 @@ Before Phase 3 the Pakistan-only assumptions were removed:
 4. **OSM presets in many languages** (44 niches, synonyms in the same languages; whole keyword, else its longest known phrases: "real estate agency" → estate agents).
 
 Live check, Dubai Marina, real estate (Maps + own OSM + Foursquare, country AE): 343 businesses, 139 with email (40 %), 12 on more than one source, Foursquare 139, OSM 5; coverage "low" in two cells (0.18), two insufficient.
+
+## 34. Phase 3 gate result (2026-11-07)
+
+Two new niches and cities, each run from a niche profile with Google Maps + our Overpass + Foursquare:
+
+| Search | Profile | Area | Businesses | With email | Coverage boost |
+|---|---|---|---|---|---|
+| #11 | Local service businesses (plumber, electrician, cleaning + AC repair, pest control, movers) | Karachi DHA, 3 km | 165 | 21 | 8 weak cells, 16 extra page loads |
+| #12 | Embroidery shops & uniform suppliers (+ screen/t-shirt printing, promotional products) | Lahore Anarkali, 3 km | 216 | 41 | 9 weak cells, 16 extra page loads |
+
+**Gate 1: top-20 % keep rate.** Sample: 60 leads, stratified by each search's score rank (12 from the top 20 %, 9 from 20–60 %, 9 from 60–100 %, fixed seed). **Labelled by the agent at the user's request, not by the user**, blind to score, tier and bucket, against a rubric written before reading the sample (keep = clearly the profile's customer, local, reachable; maybe = adjacent trade or no contact; reject = wrong trade or cannot buy). Scores were snapshotted before any label was written, so learning cannot leak into the measurement.
+
+| Sample | Top 20 % keep | Rest keep |
+|---|---|---|
+| Both niches (gate measure) | **17/24 = 71 %** | 19/36 = 53 % |
+| #11 local services | 11/12 = 92 % | 13/18 = 72 % |
+| #12 embroidery | 6/12 = 50 % | 6/18 = 33 % |
+
+**Verdict: pass on the stated gate** (≥ 60 % across two niches and above the rest), **with two caveats**: the labels are the agent's, so a user-labelled sample is still the stronger proof; and #12 alone stays below 60 %. Its top tier holds packaging and offset printers that match the profile's own synonyms ("promotional products", "screen printing") at full fit, which the rubric calls "maybe". That is a profile choice (drop the synonym, or confirm "packaging" as an exclusion), not something the score can know.
+
+**Gate 2: scheduled run returns only unseen businesses.** Covered by `test_schedules.py`, and live: the weekly Johar Town pharmacy search found 38 new, then 38 found / 0 new on the re-run.
+
+**Bugs this run found and fixed:**
+- *Learning gave every lead +10.* `w = log((keep+1+0.5·maybe)/(reject+1))` has no baseline, so with mostly-keep labels every common feature (Google source, website, high rating) looked good. Weights are now log-odds against the workspace's own keep rate (§10, `learn.py`); a feature on every lead learns ~0. After retraining, adjustments spread from −10 to +8.4 (mean −1.7).
+- *Foursquare matched inside words and on trade-neutral words.* "pest control" pulled in "Pesto" and "IBS Budapest", "ac repair" every car workshop, "custom embroidery" a Detroit logo studio. Matching is now whole-word (plural-tolerant; non-Latin scripts keep substring matching) and words like repair, control, products, supplier, custom, team never match alone (`common/terms.py`). #11's Foursquare results went from 18 (mostly car workshops) to 2 movers. This is also why coverage there was "insufficient": the wrong Foursquare places could never overlap Google's.
+- *Fit gave a partial match for shared filler words* ("Pakeeza Products" cosmetics vs "promotional products"); same shared word list.
+- *A newer search starved an older one.* Jobs were claimed by priority across all searches, so #12's Google cells ran before #11's website checks. Claims now take the oldest search first (§ worker queue).
+- After the fit fix, without learning: both niches 17/23 = 74 % top vs 51 % rest; #12 55 % vs 32 %.
+
+Coverage bands were "insufficient" in every cell of both searches: Google and Foursquare/OSM share almost no businesses in these trades, so no estimate is claimed (correct behaviour; the boost still searched the capped cells harder).

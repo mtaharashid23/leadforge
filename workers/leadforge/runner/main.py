@@ -10,10 +10,11 @@ import psycopg
 from psycopg.rows import dict_row
 
 import leadforge.jobs  # noqa: F401  (registers handlers)
-from leadforge.runner import queue, registry, searches
+from leadforge.runner import queue, registry, schedules, searches
 from leadforge.runner.config import Config
 from leadforge.runner.context import Ctx
 
+SCHEDULE_EVERY_S = 60
 log = logging.getLogger("leadforge.worker")
 
 
@@ -76,10 +77,17 @@ def main() -> None:
     signal.signal(signal.SIGINT, stop)
 
     log.info("worker %s starting", cfg.worker_id)
+    last_schedule_check = 0.0
     while not stopping:
         try:
             with psycopg.connect(cfg.database_url, autocommit=True, row_factory=dict_row) as conn:
                 while not stopping:
+                    if time.monotonic() - last_schedule_check >= SCHEDULE_EVERY_S:
+                        last_schedule_check = time.monotonic()
+                        try:
+                            schedules.run_due(conn)
+                        except Exception:  # noqa: BLE001 - a bad schedule row must not stop the queue
+                            log.exception("starting scheduled searches failed")
                     if not run_once(conn, cfg.worker_id, cfg.lease_seconds):
                         time.sleep(cfg.idle_sleep)
         except Exception:  # noqa: BLE001 — never let one bad query stop the queue from draining

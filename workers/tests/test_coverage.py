@@ -65,9 +65,11 @@ def test_coverage_job_runs_after_dedupe_and_stores_cells(conn, workspace_id):
                     categories=["Beauty salon"], lat=33.6941, lng=73.0655, extra={}), "PK")
     from leadforge.runner import searches
     searches.maybe_finish(conn, sid)
+    run_once(conn, "w1")  # ai.fit (no-op without AI) -> queues resolve.fuzzy
     run_once(conn, "w1")  # resolve.fuzzy -> queues coverage.compute
     assert conn.execute("SELECT status FROM worker_jobs WHERE search_id=%s AND type='coverage.compute'", (sid,)).fetchone()["status"] == "queued"
-    run_once(conn, "w1")  # coverage.compute -> search done
+    run_once(conn, "w1")  # coverage.compute -> queues coverage.boost
+    run_once(conn, "w1")  # coverage.boost: nothing capped -> search done
 
     cells = conn.execute("SELECT * FROM coverage_cells WHERE search_id=%s ORDER BY found DESC", (sid,)).fetchall()
     assert sum(c["found"] for c in cells) == 5

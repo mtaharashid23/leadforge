@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import logging
 
+from leadforge import profiles
 from leadforge.connectors.maps import grid
 from leadforge.connectors.maps.engine import MapsEngine
 from leadforge.jobs.common import after_upsert
@@ -75,6 +76,8 @@ def maps_cell(ctx: Ctx, job: Job) -> None:
     kept = 0
     for rec in result.records:
         if rec.lat is None or not grid.inside(rec.lat, rec.lng, p["lat"], p["lng"], p["radius_km"]):
+            continue
+        if profiles.excluded(rec.name, rec.categories, p):
             continue
         business_id, _ = upsert_business(conn, job.workspace_id, search["id"], rec, p["country"])
         if business_id is None:

@@ -28,6 +28,8 @@ class LeadResource extends JsonResource
             'score' => $this->score,
             'score_breakdown' => $this->score_breakdown,
             'tier' => $this->tier,
+            'icebreaker' => $this->icebreaker,
+            'feedback' => $this->whenLoaded('feedback', fn () => $this->feedback ? ['label' => $this->feedback->label, 'reasons' => $this->feedback->reasons] : null),
             'score_confidence' => $this->score_confidence,
             'email_verdict' => $this->email_verdict,
             'phone_verdict' => $this->phone_verdict,

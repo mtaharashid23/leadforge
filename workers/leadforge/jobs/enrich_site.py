@@ -110,5 +110,5 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         sets["provenance"] = json.dumps(prov)
         assignments = ", ".join(f"{k} = %({k})s" for k in sets)
         conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
-        rescore(conn, biz["id"], p["keywords"], p.get("country"))
+        rescore(conn, biz["id"], p)
         queue_verify(conn, ws, job.search_id, biz["id"], "site")

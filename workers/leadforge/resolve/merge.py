@@ -225,7 +225,9 @@ def _upsert(conn, workspace_id, search_id, rec, region) -> tuple[int | None, boo
         if geog:
             conn.execute(f"UPDATE businesses SET {geog.lstrip(', ')} WHERE id = %s AND lat IS NOT NULL", (business_id,))
 
-    conn.execute("INSERT INTO search_business (search_id, business_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (search_id, business_id))
+    # is_new: first time this workspace ever saw the business, so scheduled re-runs can show only new ones.
+    conn.execute("INSERT INTO search_business (search_id, business_id, is_new) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                 (search_id, business_id, created))
     conn.execute("INSERT INTO business_sources (business_id, source_record_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                  (business_id, source_record_id))
     _add_contact(conn, business_id, "phone", vals["phone_e164"], rec.source)

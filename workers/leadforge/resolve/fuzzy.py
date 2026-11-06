@@ -401,7 +401,7 @@ def _rescore(conn, business_id: int, search_id: int | None) -> None:
     if search_id:
         row = conn.execute("SELECT params FROM searches WHERE id = %s", (search_id,)).fetchone()
         params = (row and row["params"]) or {}
-    rescore(conn, business_id, params.get("keywords", []), params.get("country"))
+    rescore(conn, business_id, {"keywords": [], **params})
 
 
 def merge_candidate(conn: psycopg.Connection, workspace_id: int, candidate_id: int, user_id: int | None) -> int | None:

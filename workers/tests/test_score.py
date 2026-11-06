@@ -41,3 +41,14 @@ def test_v1_reach_from_verdicts():
 def test_v1_healthy_site_is_low_need():
     r = score({**FULL, "site_audit": {"issues": []}}, [], ["dentist"])
     assert r.parts["need"] == 1 and r.reasons["need"] == "website looks healthy"
+
+
+def test_fit_ignores_filler_words_in_partial_matches():
+    from leadforge.scoring.score import _fit
+    cosmetics = {"name": "Pakeeza Products", "categories": ["Cosmetics Store"]}
+    supplier = {"name": "LST Tools", "categories": ["Electrical Equipment Supplier"]}
+    printer = {"name": "Zaheer Printing Company", "categories": ["Screen printer"]}
+    kws = ["embroidery shop", "promotional products", "uniform supplier", "screen printing"]
+    assert _fit(cosmetics, kws)[0] == 0
+    assert _fit(supplier, kws)[0] == 0
+    assert _fit(printer, kws) == (3, "partial keyword match")

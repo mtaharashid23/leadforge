@@ -27,6 +27,11 @@ final class LeadQuery
         if (empty($f['include_suppressed'])) {
             Suppression::excludeFrom($q);
         }
+        if (! empty($f['new_only'])) {
+            // First seen in this run (scheduled re-runs: "what is new since last time").
+            $q->whereIn('businesses.id', fn ($s) => $s->select('business_id')->from('search_business')
+                ->where('search_id', $search->id)->where('is_new', true));
+        }
         if (! empty($f['has_email'])) {
             // A published email that did not fail verification; guessed role addresses do not count.
             $q->whereExists(fn ($s) => $s->from('business_contacts')->whereColumn('business_id', 'businesses.id')
@@ -76,6 +81,7 @@ final class LeadQuery
             'has_website' => ['sometimes', 'boolean'],
             'has_whatsapp' => ['sometimes', 'boolean'],
             'deliverable_email' => ['sometimes', 'boolean'],
+            'new_only' => ['sometimes', 'boolean'],
             'verified_phone' => ['sometimes', 'boolean'],
             'tier' => ['sometimes', 'array'],
             'tier.*' => ['string', 'in:'.implode(',', self::TIERS)],

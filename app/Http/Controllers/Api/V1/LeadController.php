@@ -7,6 +7,7 @@ use App\Http\Resources\LeadResource;
 use App\Models\Business;
 use App\Models\Search;
 use App\Queries\LeadQuery;
+use App\Support\Icebreaker;
 use App\Support\Suppression;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ class LeadController extends Controller
         $filters = $request->validate(LeadQuery::rules());
 
         $leads = LeadQuery::for($search, $filters)
-            ->with(['contacts', 'sourceRecords:id,source'])
+            ->with(['contacts', 'sourceRecords:id,source', 'feedback'])
             ->paginate(50);
 
         return LeadResource::collection($leads);
@@ -31,7 +32,33 @@ class LeadController extends Controller
 
     public function show(Request $request, int $lead): LeadResource
     {
-        return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source']));
+        return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source', 'feedback']));
+    }
+
+    /**
+     * Write an opener for this lead: the template version now, or queue the AI version (spec §19 Phase 3).
+     */
+    public function icebreaker(Request $request, int $lead): JsonResponse
+    {
+        $b = $this->find($request, $lead);
+        $data = $request->validate(['mode' => ['required', Rule::in(['template', 'ai'])]]);
+        $search = Search::inWorkspace($b->workspace_id)
+            ->whereIn('id', DB::table('search_business')->where('business_id', $b->id)->select('search_id'))->latest('id')->first();
+        if ($data['mode'] === 'ai') {
+            $mode = strtolower((string) env('LLM_MODE', 'off'));
+            $ready = ($mode === 'api' && (filled(env('GROQ_API_KEY')) || filled(env('GEMINI_API_KEY')))) || ($mode === 'local' && filled(env('LOCAL_LLM_URL')));
+            abort_unless($ready, 422, 'AI is off. Add a free Groq or Gemini key (or a local model) to use it; the template opener always works.');
+            DB::table('worker_jobs')->insert([
+                'workspace_id' => $b->workspace_id, 'search_id' => $search?->id, 'type' => 'ai.icebreaker',
+                'payload' => json_encode(['business_id' => $b->id, 'search_id' => $search?->id]), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            return response()->json(['data' => ['status' => 'queued']], 202);
+        }
+        $text = Icebreaker::template($b, $search?->params['profile'] ?? null);
+        $b->forceFill(['icebreaker' => ['text' => $text, 'source' => 'template', 'at' => now()->toIso8601String()]])->save();
+
+        return response()->json(['data' => $b->icebreaker]);
     }
 
     /**

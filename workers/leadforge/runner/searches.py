@@ -8,7 +8,8 @@ from typing import Any
 import psycopg
 
 from leadforge.resolve import normalize
-from leadforge.scoring.score import MODEL_VERSION, score
+from leadforge.scoring import learn
+from leadforge.scoring.score import MODEL_VERSION, TIERS, score
 from leadforge.verify import phone
 
 DISCOVERY_TYPES = ("search.orchestrate", "maps.cell", "osm.area", "fsq.area")
@@ -30,13 +31,15 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
              count(*) FILTER (WHERE status IN ('done','dead','failed')) AS done,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(disc)s)) AS discovering,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(enr)s)) AS enriching,
-             count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(post)s)) AS deduping
+             count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(post)s || ARRAY['coverage.boost'])) AS deduping
            FROM worker_jobs WHERE search_id = %(id)s""",
         {"id": search_id, "disc": list(DISCOVERY_TYPES), "enr": list(ENRICH_TYPES), "post": list(POST_STAGES)},
     ).fetchone()
     leads = conn.execute(
         """SELECT count(*) AS found,
                   count(*) FILTER (WHERE b.enrich_status IN ('done','failed','skipped')) AS enriched,
+                  count(*) FILTER (WHERE b.website IS NOT NULL) AS websites,
+                  count(*) FILTER (WHERE b.website IS NOT NULL AND b.enrich_status IN ('done','failed')) AS sites_checked,
                   count(*) FILTER (WHERE b.email IS NOT NULL) AS with_email
              FROM search_business sb JOIN businesses b ON b.id = sb.business_id
             WHERE sb.search_id = %s""",
@@ -47,7 +50,7 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
              else "deduping" if stats["deduping"] else "done")
     message = {
         "discovering": f"Searching sources · {leads['found']} businesses so far",
-        "enriching": f"Checking websites · {leads['enriched']}/{leads['found']}",
+        "enriching": f"Checking websites · {leads['sites_checked']}/{leads['websites']}",
         "deduping": f"Finishing up · merging duplicates and measuring coverage for {leads['found']} businesses",
         "done": f"{leads['found']} businesses · {leads['with_email']} with email",
     }[stage]
@@ -55,7 +58,8 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
         message += f" · Google paused {blocked} area(s), backing off"
     progress = {
         "done": stats["done"], "total": stats["total"], "message": message, "stage": stage,
-        "found": leads["found"], "enriched": leads["enriched"], "with_email": leads["with_email"], "blocked_cells": blocked,
+        "found": leads["found"], "enriched": leads["enriched"], "websites": leads["websites"], "sites_checked": leads["sites_checked"],
+        "with_email": leads["with_email"], "blocked_cells": blocked,
     }
     conn.execute(
         """UPDATE searches SET progress = COALESCE(progress, '{}'::jsonb) || %s::jsonb, status = CASE WHEN status = 'queued' THEN 'running' ELSE status END,
@@ -66,7 +70,9 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
 
 
 # Steps that run once per search after discovery + enrichment have settled, in this order.
-POST_STAGES = ("resolve.fuzzy", "coverage.compute")
+POST_STAGES = ("ai.fit", "resolve.fuzzy", "coverage.compute")
+# Round 0 ends with one coverage boost; if it queued more Maps cells, round 1 repeats the stages above.
+BOOST_STAGE = "coverage.boost"
 PRIORITY_POST = 200
 
 
@@ -75,25 +81,33 @@ def maybe_finish(conn: psycopg.Connection, search_id: int) -> bool:
     that has not run yet, or mark the search done. Call after the job's own completion is
     committed, so the last finisher always sees every other job settled."""
     with conn.transaction():
-        s = conn.execute("SELECT id, workspace_id, status FROM searches WHERE id = %s AND type = 'leads' FOR UPDATE",
+        s = conn.execute("SELECT id, workspace_id, status, progress FROM searches WHERE id = %s AND type = 'leads' FOR UPDATE",
                          (search_id,)).fetchone()
         if s is None or s["status"] not in ("queued", "running"):
             return False
         if conn.execute("SELECT 1 FROM worker_jobs WHERE search_id = %s AND status IN ('queued', 'running') LIMIT 1",
                         (search_id,)).fetchone():
             return False
-        for stage in POST_STAGES:
-            if conn.execute("SELECT 1 FROM worker_jobs WHERE search_id = %s AND type = %s LIMIT 1", (search_id, stage)).fetchone() is None:
+        rnd = int((s["progress"] or {}).get("boost_round", 0))
+        stages = POST_STAGES + ((BOOST_STAGE,) if rnd == 0 else ())
+        for stage in stages:
+            done = conn.execute(
+                """SELECT 1 FROM worker_jobs WHERE search_id = %s AND type = %s
+                      AND COALESCE((payload->>'round')::int, 0) = %s LIMIT 1""", (search_id, stage, rnd)).fetchone()
+            if done is None:
+                key = f"{stage}:{search_id}" if rnd == 0 else f"{stage}:{search_id}:r{rnd}"
                 conn.execute(
                     """INSERT INTO worker_jobs (workspace_id, search_id, type, payload, priority, idempotency_key, created_at, updated_at)
                        VALUES (%s, %s, %s, %s, %s, %s, now(), now()) ON CONFLICT (idempotency_key) DO NOTHING""",
-                    (s["workspace_id"], search_id, stage, json.dumps({"search_id": search_id}), PRIORITY_POST, f"{stage}:{search_id}"),
+                    (s["workspace_id"], search_id, stage, json.dumps({"search_id": search_id, "round": rnd}), PRIORITY_POST, key),
                 )
                 return False
         conn.execute(
             """UPDATE searches SET status = 'done', finished_at = now(), updated_at = now(),
-                      progress = progress || '{"stage": "done"}'::jsonb WHERE id = %s""",
-            (search_id,),
+                      progress = progress || jsonb_build_object('stage', 'done', 'new_count',
+                          (SELECT count(*) FROM search_business WHERE search_id = %(id)s AND is_new))
+                WHERE id = %(id)s""",
+            {"id": search_id},
         )
         return True
 
@@ -113,7 +127,14 @@ def phone_sources(conn: psycopg.Connection, business_id: int, e164: str, region:
     return found
 
 
-def rescore(conn: psycopg.Connection, business_id: int, keywords: list[str], region: str | None = None) -> int:
+def rescore(conn: psycopg.Connection, business_id: int, keywords_or_params, region: str | None = None) -> int:
+    """Recompute phone verdict + score. Pass the search params (keywords, country, profile) or, for older
+    callers, a keyword list."""
+    from leadforge import profiles
+
+    params = keywords_or_params if isinstance(keywords_or_params, dict) else {"keywords": list(keywords_or_params)}
+    region = region or params.get("country")
+    keywords = profiles.all_terms(params) if params.get("keywords") is not None else []
     biz = conn.execute("SELECT * FROM businesses WHERE id = %s", (business_id,)).fetchone()
     contacts = conn.execute("SELECT kind, value, verdict, origin FROM business_contacts WHERE business_id = %s", (business_id,)).fetchall()
     phone_verdict = None
@@ -125,12 +146,20 @@ def rescore(conn: psycopg.Connection, business_id: int, keywords: list[str], reg
                          WHERE business_id = %s AND kind = 'phone' AND value = %s AND verdict IS DISTINCT FROM %s""",
                      (phone_verdict, business_id, biz["phone_e164"], phone_verdict))
     biz = {**biz, "phone_verdict": phone_verdict}
-    result = score(biz, contacts, keywords)
+    result = score(biz, contacts, keywords, need_signals=profiles.need_signals(params),
+                   exclusion=profiles.excluded(biz.get("name"), biz.get("categories"), params))
+    learned = None
+    model = learn.model_for(conn, biz["workspace_id"], profiles.profile(params).get("id"))
+    if model:
+        adj, top = learn.adjustment(learn.features(biz, learn.business_sources(conn, business_id)), model["weights"])
+        learned = {"adjustment": adj, "top": [[f, w] for f, w in top], "labels": model["labels"], "scope": model["scope"]}
+        result.total = int(max(0, min(100, round(result.total + adj))))
+        result.tier = next((name for floor, name in TIERS if result.total >= floor), "low")
     conn.execute(
         """UPDATE businesses SET score = %s, score_breakdown = %s, score_confidence = %s, tier = %s, phone_verdict = %s,
                   updated_at = now() WHERE id = %s""",
         (result.total, json.dumps({"dims": result.parts, "reasons": result.reasons, "measured": result.measured,
-                     "provisional": result.provisional, "model": MODEL_VERSION}),
+                     "provisional": result.provisional, "model": MODEL_VERSION, "learned": learned}),
          result.confidence, result.tier, phone_verdict, business_id),
     )
     return result.total

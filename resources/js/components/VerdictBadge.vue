@@ -29,7 +29,7 @@ const info = computed(() => MAP[props.verdict] ?? null);
 <template>
     <span
         v-if="info"
-        class="inline-flex shrink-0 items-center rounded-full font-medium leading-none"
+        class="relative inline-flex shrink-0 items-center rounded-full font-medium leading-none"
         :class="[TONES[info.tone], compact ? 'px-1.5 py-[3px] text-[10px]' : 'px-2 py-1 text-[11px]']"
         :title="info.hint"
     >{{ info.label }}<span class="sr-only">: {{ info.hint }}</span></span>

@@ -9,6 +9,7 @@ import { useToast } from 'primevue/usetoast';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { fieldErrors, http } from '../api/http';
+import ScheduledSearches from '../components/ScheduledSearches.vue';
 import StatCard from '../components/StatCard.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { useAuthStore } from '../stores/auth';
@@ -118,11 +119,11 @@ onMounted(load);
                 <p class="mt-2 max-w-lg text-[15px] text-surface-500">Every search you start lands here, with live progress from the workers.</p>
             </div>
             <div class="flex items-center gap-2 animate-rise [animation-delay:80ms]">
-                <button type="button" class="ghost-btn w-10 justify-center px-0" aria-label="Refresh" :disabled="loading" @click="load">
+                <button type="button" class="ghost-btn !h-10 w-10 justify-center px-0" aria-label="Refresh" :disabled="loading" @click="load">
                     <PhArrowsClockwise :size="18" weight="light" :class="loading && 'animate-spin'" />
                 </button>
                 <!-- Demo run stays as a pipeline health check (Phase 0). -->
-                <button v-if="canRun" type="button" class="ghost-btn ring-1 ring-black/10 dark:ring-white/10" @click="drawerOpen = true">
+                <button v-if="canRun" type="button" class="outline-btn" @click="drawerOpen = true">
                     <PhPlay :size="15" weight="light" /> Demo run
                 </button>
                 <RouterLink v-if="canRun" :to="{ name: 'search-new' }" class="pill-btn">
@@ -131,6 +132,8 @@ onMounted(load);
                 </RouterLink>
             </div>
         </div>
+
+        <ScheduledSearches />
 
         <!-- Bento stats -->
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-4 lg:grid-cols-12">
@@ -256,8 +259,8 @@ onMounted(load);
                 <span v-if="toDelete && ['queued', 'running'].includes(toDelete.status)" class="mt-2 block text-amber-700 dark:text-amber-300">It is still running — the workers stop working on it.</span>
             </p>
             <template #footer>
-                <button type="button" class="ghost-btn" :disabled="deleting" @click="toDelete = null">Cancel</button>
-                <button type="button" class="inline-flex h-9 items-center gap-2 rounded-full bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60" :disabled="deleting" @click="confirmDelete">
+                <button type="button" class="ghost-btn !h-10 px-4" :disabled="deleting" @click="toDelete = null">Cancel</button>
+                <button type="button" class="inline-flex h-10 items-center gap-2 rounded-full bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60" :disabled="deleting" @click="confirmDelete">
                     <PhTrash :size="15" weight="light" /> {{ deleting ? 'Deleting…' : 'Delete search' }}
                 </button>
             </template>
@@ -291,7 +294,7 @@ onMounted(load);
                         </p>
                     </div>
                     <div class="flex items-center justify-end gap-2 p-6">
-                        <button type="button" class="ghost-btn" @click="closeCallback">Cancel</button>
+                        <button type="button" class="ghost-btn !h-10 px-4" @click="closeCallback">Cancel</button>
                         <button type="submit" class="pill-btn" :disabled="creating">
                             {{ creating ? 'Queuing…' : 'Start run' }}
                             <span class="pill-btn-icon"><PhPlay :size="14" weight="fill" /></span>

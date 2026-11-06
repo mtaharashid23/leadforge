@@ -3,6 +3,7 @@ import { PhBroadcast, PhCheckCircle, PhCompass, PhEnvelopeSimple, PhGlobe, PhMap
 import { computed, ref } from 'vue';
 import DuplicatesPanel from './DuplicatesPanel.vue';
 import LeadsMap from './LeadsMap.vue';
+import LearningPanel from './LearningPanel.vue';
 import LeadsPanel from './LeadsPanel.vue';
 import StatusTag from './StatusTag.vue';
 
@@ -24,6 +25,7 @@ const pct = computed(() => (p.value.total ? Math.round((p.value.done / p.value.t
 // Reload the leads list when the found/enriched counts move (cheap: one request per change).
 const merged = ref(0); // bumped when a merge/undo finishes so the leads list reloads
 const openRequest = ref(null);
+const labels = ref(0); // bumped on every keep/maybe/reject
 const mapKey = computed(() => `${props.search.status}-${p.value.coverage?.found ?? ''}-${merged.value}-${Math.floor((p.value.found ?? 0) / 25)}`);
 const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0}-${props.search.status}-${merged.value}`);
 </script>
@@ -58,10 +60,16 @@ const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0
 
                 <div class="mt-6 grid grid-cols-3 gap-3">
                     <div><p class="tabular font-mono text-3xl font-medium tracking-tight">{{ p.found ?? 0 }}</p><p class="text-xs text-surface-500">businesses</p></div>
-                    <div><p class="tabular font-mono text-3xl font-medium tracking-tight">{{ p.enriched ?? 0 }}</p><p class="text-xs text-surface-500">websites checked</p></div>
+                    <div>
+                        <p class="tabular font-mono text-3xl font-medium tracking-tight">{{ p.sites_checked ?? p.enriched ?? 0 }}<span v-if="p.websites != null" class="text-lg text-surface-400">/{{ p.websites }}</span></p>
+                        <p class="text-xs text-surface-500">websites checked</p>
+                    </div>
                     <div><p class="tabular flex items-center gap-1.5 font-mono text-3xl font-medium tracking-tight text-primary-600 dark:text-primary-400">{{ p.with_email ?? 0 }}</p><p class="flex items-center gap-1 text-xs text-surface-500"><PhEnvelopeSimple :size="12" weight="light" /> with email</p></div>
                 </div>
 
+                <p v-if="search.saved_search_id && search.status === 'done'" class="mt-5 inline-flex items-center gap-1.5 rounded-full bg-primary-500/10 px-3 py-1 text-sm text-primary-700 dark:text-primary-300">
+                    Scheduled run · {{ search.new_count ?? 0 }} new {{ search.new_count === 1 ? 'business' : 'businesses' }} since last time
+                </p>
                 <p v-if="p.message" class="mt-5 text-sm text-surface-500" aria-live="polite">{{ p.message }}<span v-if="search.status === 'done' && p.dedupe?.auto_merged"> · {{ p.dedupe.auto_merged }} duplicate{{ p.dedupe.auto_merged === 1 ? '' : 's' }} merged</span></p>
                 <p v-if="p.blocked_cells" class="mt-3 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700 dark:text-amber-300">
                     <PhWarningCircle :size="17" weight="light" class="mt-px shrink-0" /> Google asked us to slow down in {{ p.blocked_cells }} area(s). LeadForge waits 15 minutes and continues at a gentler pace; it never tries to get around a block.
@@ -73,6 +81,7 @@ const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0
 
         <LeadsMap :search-id="search.id" :refresh-key="mapKey" @open="(id) => (openRequest = { id, at: Date.now() })" />
         <DuplicatesPanel v-if="search.status === 'done'" :search-id="search.id" :refresh-key="search.status" @changed="merged++" />
-        <LeadsPanel :search-id="search.id" :refresh-key="refreshKey" :open-request="openRequest" />
+        <LearningPanel v-if="search.status === 'done'" :search-id="search.id" :profile-id="search.params.profile?.id ?? null" :refresh-key="labels" />
+        <LeadsPanel :search-id="search.id" :refresh-key="refreshKey" :open-request="openRequest" :scheduled="!!search.saved_search_id" @feedback="labels++" />
     </div>
 </template>

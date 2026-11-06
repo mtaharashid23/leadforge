@@ -164,6 +164,64 @@
           "type": "integer"
         }
       }
+    },
+    "profile.suggest": {
+      "description": "Keyword suggestions for a niche profile: multilingual rule synonyms, plus AI terms when LLM_MODE is on.",
+      "payload": {
+        "profile_id": {
+          "type": "integer"
+        },
+        "country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ai.fit": {
+      "description": "Post-stage: AI judges leads whose rule fit was unsure (needs LLM_MODE and a profile offer). No-op otherwise.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "feedback.learn": {
+      "description": "Re-learn feature weights from keep/maybe/reject labels (workspace + profile) and rescore the workspace's leads.",
+      "payload": {
+        "profile_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "ai.icebreaker": {
+      "description": "AI-written opener for one lead from facts LeadForge found (needs LLM_MODE). The template opener is made in Laravel.",
+      "payload": {
+        "business_id": {
+          "type": "integer"
+        },
+        "search_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "coverage.boost": {
+      "description": "Once per search: low/insufficient coverage cells whose Maps results were capped get one deeper zoom (max 16 extra page loads); then dedupe + coverage run again (round 1).",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "round": {
+          "type": "integer"
+        }
+      }
     }
   }
 }

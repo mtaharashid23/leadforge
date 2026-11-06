@@ -177,4 +177,24 @@ class LeadApiTest extends TestCase
             ->assertStatus(202)->assertJsonPath('data.queued', 0);
         $this->assertSame(0, \App\Models\WorkerJob::where('type', 'maps.place')->count());
     }
+
+    public function test_template_opener_uses_real_facts_and_ai_needs_a_provider(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $search->forceFill(['params' => [...$search->params, 'profile' => ['id' => 1, 'name' => 'Web', 'offer' => 'Website design and redesign']]])->save();
+        $noSite = $this->makeBusiness($search, ['name' => 'Rehan Dental | Root Canal Expert', 'rating' => 4.7, 'website' => null, 'enrich_note' => 'no website']);
+        $oldSite = $this->makeBusiness($search, ['name' => 'Smile Studio', 'website' => 'https://smile.pk',
+            'site_audit' => ['issues' => ['no_viewport', 'slow']], 'tech' => []]);
+
+        $a = $this->actingAs($owner)->spa()->postJson("/api/v1/leads/{$noSite->id}/icebreaker", ['mode' => 'template'])->assertOk()->json('data.text');
+        $b = $this->actingAs($owner)->spa()->postJson("/api/v1/leads/{$oldSite->id}/icebreaker", ['mode' => 'template'])->assertOk()->json('data.text');
+
+        $this->assertStringContainsString('Hi Rehan Dental team', $a);
+        $this->assertStringContainsString("couldn't find a website", $a);
+        $this->assertStringContainsString('website design and redesign', $a);
+        $this->assertStringContainsString("isn't easy to use on a phone", $b);
+        $this->assertSame('template', $noSite->fresh()->icebreaker['source']);
+        $this->actingAs($owner)->spa()->postJson("/api/v1/leads/{$noSite->id}/icebreaker", ['mode' => 'ai'])->assertStatus(422);
+    }
 }

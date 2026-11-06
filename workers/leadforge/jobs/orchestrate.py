@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from leadforge import profiles
 from leadforge.connectors.maps import grid
 from leadforge.runner.context import Ctx
 from leadforge.runner.queue import Job
@@ -66,7 +67,7 @@ def orchestrate(ctx: Ctx, job: Job) -> None:
         already = conn.execute("SELECT 1 FROM grid_cells WHERE search_id = %s LIMIT 1", (search["id"],)).fetchone()
         if "maps" in p["sources"] and not already:
             cells = grid.initial_cells(p["lat"], p["lng"], p["radius_km"])
-            for keyword in p["keywords"]:
+            for keyword in profiles.maps_queries(p):
                 for cell in cells:
                     enqueue_cell(conn, job.workspace_id, search["id"], keyword, cell)
         if "osm" in p["sources"]:

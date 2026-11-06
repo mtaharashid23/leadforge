@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import time
 
+from leadforge import profiles
 from leadforge.connectors.fsq import extract
 from leadforge.connectors.fsq import query as fsq
 from leadforge.jobs.common import after_upsert
@@ -70,7 +71,8 @@ def fsq_area(ctx: Ctx, job: Job) -> None:
     p = search["params"]
     if not p.get("country") or not ensure_extract(ctx, p["country"], job.search_id):
         return
-    records = fsq.search(p["country"], p["lat"], p["lng"], p["radius_km"] * 1000, p["keywords"])
+    records = [r for r in fsq.search(p["country"], p["lat"], p["lng"], p["radius_km"] * 1000, profiles.all_terms(p))
+               if not profiles.excluded(r.name, r.categories, p)]
     ctx.heartbeat()
     for rec in records:
         business_id, _ = upsert_business(conn, job.workspace_id, search["id"], rec, p["country"])

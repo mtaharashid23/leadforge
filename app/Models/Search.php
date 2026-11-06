@@ -23,6 +23,7 @@ class Search extends Model
             'progress' => 'array',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'viewed_at' => 'datetime',
         ];
     }
 

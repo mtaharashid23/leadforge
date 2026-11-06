@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from leadforge import profiles
 from leadforge.connectors.maps import grid
 from leadforge.connectors.osm import overpass, tags
 from leadforge.jobs.common import after_upsert
@@ -17,9 +18,9 @@ def osm_area(ctx: Ctx, job: Job) -> None:
     conn = ctx.conn
     search = load(conn, job.search_id, job.workspace_id)
     p = search["params"]
-    keywords = p["keywords"] + ([p["preset"]] if p.get("preset") else [])
+    keywords = profiles.all_terms(p) + ([p["preset"]] if p.get("preset") else [])
     pl = job.payload  # a tile of the search area (older jobs: the whole circle)
-    query = overpass.build_query(p["keywords"], tags.tags_for(keywords), pl.get("lat", p["lat"]), pl.get("lng", p["lng"]),
+    query = overpass.build_query(profiles.all_terms(p), tags.tags_for(keywords), pl.get("lat", p["lat"]), pl.get("lng", p["lng"]),
                                  pl.get("radius_m", int(p["radius_km"] * 1000)))
 
     # Cached answers first; own server, then public mirrors. Blocked/HTTP errors raise -> retried with
@@ -29,6 +30,8 @@ def osm_area(ctx: Ctx, job: Job) -> None:
 
     for rec in overpass.parse(data):
         if rec.lat is None or not grid.inside(rec.lat, rec.lng, p["lat"], p["lng"], p["radius_km"]):
+            continue
+        if profiles.excluded(rec.name, rec.categories, p):
             continue
         business_id, _ = upsert_business(conn, job.workspace_id, search["id"], rec, p["country"])
         if business_id is not None:

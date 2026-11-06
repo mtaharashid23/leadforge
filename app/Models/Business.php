@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** One deduplicated business (lead) in a workspace. Written by the workers; edited via LeadController. */
 class Business extends Model
@@ -26,6 +27,7 @@ class Business extends Model
             'site_audit' => 'array',
             'score_confidence' => 'float',
             'hours' => 'array',
+            'icebreaker' => 'array',
             'full_details_at' => 'datetime',
             'rating' => 'float',
             'lat' => 'float',
@@ -38,6 +40,11 @@ class Business extends Model
     public function scopeInWorkspace(Builder $query, int $workspaceId): Builder
     {
         return $query->where('businesses.workspace_id', $workspaceId);
+    }
+
+    public function feedback(): HasOne
+    {
+        return $this->hasOne(LeadFeedback::class); // workspace_id is stamped from the business, so it always matches
     }
 
     public function contacts(): HasMany

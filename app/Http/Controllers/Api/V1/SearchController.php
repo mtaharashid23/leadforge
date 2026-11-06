@@ -46,7 +46,12 @@ class SearchController extends Controller
 
     public function show(Request $request, int $search): SearchResource
     {
-        return new SearchResource($this->find($request, $search));
+        $s = $this->find($request, $search);
+        if ($s->saved_search_id && $s->status === 'done' && $s->viewed_at === null) {
+            $s->forceFill(['viewed_at' => now()])->save(); // clears its "new leads" notification
+        }
+
+        return new SearchResource($s);
     }
 
     /**

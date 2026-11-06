@@ -39,6 +39,15 @@ services:
       # Free Hugging Face read token for the one-time Foursquare extract (scripts/fsq_extract.py).
       # Lives only in the git-ignored .env; never logged or stored elsewhere.
       HF_TOKEN: ${HF_TOKEN:-}
+      # Free AI (spec §27): off unless you add your own free key or a local model server.
+      LLM_MODE: ${LLM_MODE:-off}
+      LLM_PROVIDERS: ${LLM_PROVIDERS:-groq,gemini}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.1-8b-instant}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash-lite}
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen3:4b}
     volumes:
       - ./workers:/app
     stop_grace_period: 10s

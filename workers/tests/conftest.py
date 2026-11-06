@@ -24,6 +24,10 @@ def _isolated_overpass(monkeypatch):
     monkeypatch.delenv("OVERPASS_URL", raising=False)
     monkeypatch.delenv("OVERPASS_PUBLIC", raising=False)
     monkeypatch.delenv("HF_TOKEN", raising=False)  # never download real datasets from tests
+    for var in ("LLM_MODE", "LLM_PROVIDERS", "GROQ_API_KEY", "GEMINI_API_KEY", "LOCAL_LLM_URL"):
+        monkeypatch.delenv(var, raising=False)  # never call a real AI provider from tests
+    from leadforge.llm import gateway
+    gateway.reset()
     overpass.reset_cooldowns()
     yield
     overpass.reset_cooldowns()
@@ -32,7 +36,7 @@ def _isolated_overpass(monkeypatch):
 @pytest.fixture
 def conn():
     c = connect()
-    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records, domain_email_profiles, overpass_cache RESTART IDENTITY CASCADE")
+    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records, domain_email_profiles, overpass_cache, llm_cache RESTART IDENTITY CASCADE")
     yield c
     c.close()
 

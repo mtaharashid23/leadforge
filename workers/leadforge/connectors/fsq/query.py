@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from leadforge.common.models import SourceRecord
+from leadforge.common.terms import FILLER, is_ascii_term, word_pattern
 
 ATTRIBUTION = "Foursquare OS Places (Apache-2.0)"
 DATA_DIR = Path(os.environ.get("FSQ_DATA_DIR", Path(__file__).resolve().parents[3] / "data" / "fsq"))
@@ -32,8 +33,6 @@ def _labels(value) -> list[str]:
     return out
 
 
-# Too generic to match on their own ("beauty salon" must not pull in every "... centre").
-_STOP = frozenset({"the", "and", "shop", "store", "centre", "center", "services", "service", "company", "best", "near", "clinic"})
 
 
 def match_words(keywords: list[str]) -> list[str]:
@@ -45,7 +44,7 @@ def match_words(keywords: list[str]) -> list[str]:
         if not k:
             continue
         for w in [k, *k.split()]:
-            if (w == k or (len(w) >= 4 and w not in _STOP)) and w not in out:
+            if (w == k or (len(w) >= 4 and w not in FILLER)) and w not in out:
                 out.append(w)
     return out
 
@@ -60,10 +59,18 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
     words = match_words(keywords)
     if not words:
         return []
-    match = " OR ".join(["lower(name) LIKE ?", "lower(array_to_string(fsq_category_labels, ' ')) LIKE ?"] * len(words))
+    # Whole words (so "pest" never matches "Pesto"); scripts without ASCII word boundaries use a plain
+    # substring match, which is right for them (no "word inside a longer word" problem at this length).
+    clauses: list[str] = []
     params: list = [str(path), lat - d_lat, lat + d_lat, lng - d_lng, lng + d_lng]
     for w in words:
-        params += [f"%{w}%", f"%{w}%"]
+        if is_ascii_term(w):
+            clauses += ["regexp_matches(lower(name), ?)", "regexp_matches(lower(array_to_string(fsq_category_labels, ' ')), ?)"]
+            params += [word_pattern(w)] * 2
+        else:
+            clauses += ["lower(name) LIKE ?", "lower(array_to_string(fsq_category_labels, ' ')) LIKE ?"]
+            params += [f"%{w}%"] * 2
+    match = " OR ".join(clauses)
     con = duckdb.connect(database=":memory:")
     try:
         rows = con.execute(

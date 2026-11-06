@@ -87,4 +87,4 @@ def enrich_verify(ctx: Ctx, job: Job) -> None:
         if sets:
             assignments = ", ".join(f"{k} = %({k})s" for k in sets)
             conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
-        rescore(conn, biz["id"], p["keywords"], p.get("country"))
+        rescore(conn, biz["id"], p)
