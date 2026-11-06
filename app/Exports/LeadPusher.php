@@ -28,7 +28,8 @@ final class LeadPusher
         }
         try {
             return match ($i->kind) {
-                'webhook', 'sheets' => $this->webhook($i->config, $leads, $searchId),
+                'webhook' => $this->webhook($i->config, $leads, $searchId),
+                'sheets' => $this->sheets($i->config, $leads, $searchId),
                 'hubspot' => $this->hubspot($i->config, $leads),
                 'pipedrive' => $this->pipedrive($i->config, $leads),
                 'instantly' => $this->instantly($i->config, $leads),
@@ -37,6 +38,40 @@ final class LeadPusher
         } catch (ConnectionException $e) {
             return ['sent' => 0, 'failed' => count($leads), 'message' => 'Could not connect: '.mb_substr($e->getMessage(), 0, 120)];
         }
+    }
+
+    /**
+     * Google Sheets via the Apps Script web app (docs/integrations/google-sheets.gs). The script answers
+     * HTTP 200 even when it refuses (wrong key), so its JSON is read, not just the status.
+     */
+    private function sheets(array $c, array $leads, ?int $searchId): array
+    {
+        self::assertPublicUrl($c['url']);
+        $sent = 0;
+        $added = 0;
+        foreach (array_chunk($leads, 100) as $chunk) {
+            $body = json_encode(['event' => 'leads.export', 'search_id' => $searchId, 'leads' => $chunk], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $res = Http::withHeaders(['User-Agent' => 'LeadForge/0.1'])->timeout(self::TIMEOUT)->withBody($body, 'application/json')->post($c['url']);
+            $failed = count($leads) - $sent;
+            if (in_array($res->status(), [401, 403], true) || str_contains($res->body(), 'Access denied')) {
+                return ['sent' => $sent, 'failed' => $failed, 'message' => 'Google refused access. In Apps Script: Deploy → Manage deployments → edit → "Who has access: Anyone", then Deploy.'];
+            }
+            if (! $res->successful()) {
+                return ['sent' => $sent, 'failed' => $failed, 'message' => "Google answered HTTP {$res->status()}"];
+            }
+            $json = $res->json();
+            if (! is_array($json) || ($json['ok'] ?? false) !== true) {
+                $why = is_array($json) ? (string) ($json['error'] ?? 'unknown error') : 'not the LeadForge script';
+                $hint = $why === 'bad key' ? ' Check that ?key= in the URL matches SHARED_KEY in the script.' : '';
+
+                return ['sent' => $sent, 'failed' => $failed, 'message' => "The sheet refused the leads ({$why}).{$hint}"];
+            }
+            $sent += count($chunk);
+            $added += (int) ($json['added'] ?? 0);
+        }
+        $skipped = $sent - $added;
+
+        return ['sent' => $sent, 'failed' => 0, 'message' => "Sent {$sent} leads, {$added} new rows".($skipped > 0 ? " ({$skipped} already in the sheet)" : '')];
     }
 
     /** JSON in chunks of 100, signed with HMAC-SHA256 when a secret is set (header X-LeadForge-Signature). */

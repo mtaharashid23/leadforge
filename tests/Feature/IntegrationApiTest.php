@@ -65,6 +65,25 @@ class IntegrationApiTest extends TestCase
         $this->assertSame('Sent 1 leads', $i->fresh()->last_result);
     }
 
+    public function test_google_sheet_answer_is_read_not_just_the_status(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $this->makeBusiness($search, ['name' => 'Sheet Co']);
+        $url = 'https://script.google.com/macros/s/abc/exec?key=k';
+        $i = $this->integration($owner, 'sheets', ['url' => $url]);
+        $push = fn (int $status) => $this->actingAs($owner)->spa()->postJson("/api/v1/searches/{$search->id}/push", ['integration_id' => $i->id])->assertStatus($status);
+
+        Http::fakeSequence('script.google.com/*')
+            ->push(['ok' => false, 'error' => 'bad key'])          // Apps Script says no with HTTP 200
+            ->push('<html><title>Access denied</title></html>', 403) // deployment not shared with "Anyone"
+            ->push(['ok' => true, 'added' => 1]);
+
+        $push(502)->assertJsonPath('data.sent', 0)->assertJsonPath('data.message', fn ($m) => str_contains($m, 'SHARED_KEY'));
+        $push(502)->assertJsonPath('data.sent', 0)->assertJsonPath('data.message', fn ($m) => str_contains($m, 'Anyone'));
+        $push(200)->assertJsonPath('data.sent', 1)->assertJsonPath('data.message', 'Sent 1 leads, 1 new rows');
+    }
+
     public function test_hubspot_batch_and_instantly_deliverable_only(): void
     {
         Http::fake(['api.hubapi.com/*' => Http::response(['status' => 'COMPLETE']), 'api.instantly.ai/*' => Http::response(['id' => 'x'])]);
