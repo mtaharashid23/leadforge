@@ -66,3 +66,55 @@ def test_fsq_job_upserts_and_missing_extract_leaves_a_note(conn, workspace_id, e
                  (workspace_id, sid, json.dumps({"search_id": sid})))
     run_once(conn, "w1")
     assert "not downloaded" in conn.execute("SELECT progress->>'fsq_note' AS n FROM searches WHERE id=%s", (sid,)).fetchone()["n"]
+
+
+def test_latest_release_reads_newest_folder_and_falls_back():
+    import httpx
+
+    from leadforge.connectors.fsq import extract
+
+    def ok(request):
+        assert request.headers["authorization"] == "Bearer t0k"
+        return httpx.Response(200, json=[{"path": "release/dt=2026-09-15"}, {"path": "release/dt=2026-10-15"}])
+
+    assert extract.latest_release("t0k", transport=httpx.MockTransport(ok)) == "2026-10-15"
+    assert extract.latest_release("t0k", transport=httpx.MockTransport(lambda r: httpx.Response(401))) == extract.FALLBACK_RELEASE
+
+
+def test_first_search_in_a_country_downloads_its_extract_once(conn, workspace_id, extract, monkeypatch):
+    from leadforge.connectors.fsq import extract as fx
+
+    ae = extract.parent / "AE.parquet"
+    calls = []
+
+    def fake_download(country, token, release=None, *, keepalive=None, keepalive_every_s=20.0):
+        calls.append((country, token))
+        keepalive and keepalive()
+        ae.write_bytes(extract.read_bytes())  # same tiny fixture, now as the AE extract
+        return ae, 4, "2026-10-15"
+
+    monkeypatch.setenv("HF_TOKEN", "t0k")
+    monkeypatch.setattr(fx, "download", fake_download)
+    params = {"keywords": ["gym"], "lat": 33.6938, "lng": 73.0652, "radius_km": 1, "country": "AE", "sources": ["fsq"]}
+    sid = conn.execute("INSERT INTO searches (workspace_id, type, params, created_at, updated_at) VALUES (%s,'leads',%s,now(),now()) RETURNING id",
+                       (workspace_id, json.dumps(params))).fetchone()["id"]
+    for _ in range(2):
+        conn.execute("INSERT INTO worker_jobs (workspace_id, search_id, type, payload, created_at, updated_at) VALUES (%s,%s,'fsq.area',%s,now(),now())",
+                     (workspace_id, sid, json.dumps({"search_id": sid})))
+        run_once(conn, "w1")
+
+    assert calls == [("AE", "t0k")]  # second job found a fresh extract
+    assert conn.execute("SELECT count(*) AS n FROM businesses WHERE fsq_id IS NOT NULL").fetchone()["n"] == 2
+    assert conn.execute("SELECT progress->>'fsq_note' AS n FROM searches WHERE id=%s", (sid,)).fetchone()["n"] is None
+
+
+def test_stale_extract_is_refreshed(extract, monkeypatch):
+    import os
+    import time
+
+    from leadforge.connectors.fsq import extract as fx
+
+    assert not fx.is_stale(extract)
+    old = time.time() - (fx.MAX_AGE_DAYS + 1) * 86400
+    os.utime(extract, (old, old))
+    assert fx.is_stale(extract)

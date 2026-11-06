@@ -23,6 +23,7 @@ def _isolated_overpass(monkeypatch):
 
     monkeypatch.delenv("OVERPASS_URL", raising=False)
     monkeypatch.delenv("OVERPASS_PUBLIC", raising=False)
+    monkeypatch.delenv("HF_TOKEN", raising=False)  # never download real datasets from tests
     overpass.reset_cooldowns()
     yield
     overpass.reset_cooldowns()

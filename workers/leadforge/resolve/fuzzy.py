@@ -21,22 +21,52 @@ from leadforge.resolve.merge import FIELDS
 MAX_DISTANCE_M = 150
 AUTO_MERGE_AT = 0.85
 REVIEW_AT = 0.65
+SELF_DUPLICATING = frozenset({"osm", "fsq"})
+SAME_SOURCE_AUTO_AT = 0.95
 STRONG_IDS = (("google_maps", "google_data_id"), ("osm", "osm_id"), ("fsq", "fsq_id"))
 ID_COLUMNS = ("google_data_id", "google_place_id", "osm_id", "fsq_id")
 FILL_COLUMNS = (*FIELDS, "primary_category", "tech", "site_audit")
 
-# Words that say what a business is or where it is, not which one it is.
-GENERIC = frozenset("""
-the and of & a an at by in on pvt private ltd limited co company llc inc corp group
-dr doctor drs prof professor dentist dental dentistry clinic clinics hospital medical centre center care health surgery surgeon
-orthodontic orthodontics aesthetic aesthetics cosmetic skin laser diagnostic lab laboratory pharmacy chemist
-restaurant restaurants cafe café coffee bakery bakers sweets food foods kitchen grill bbq dhaba hotel inn resort
-salon saloon parlour parlor beauty spa barber barbers hair hairdresser unisex men mens women ladies gents grooming lounge
-signature bridal makeover nails gym fitness club studio academy school college institute
-store shop shops mart market traders trading enterprises services service solutions agency office
-branch main new old official best top city town road street block phase sector plaza mall tower
-karachi lahore islamabad rawalpindi gulberg clifton dha defence johar town bahria pakistan pk
-""".split())
+# Words that say what a business is, not which one it is, per language. Place names are not listed:
+# each run learns them from its own addresses (see `area_words`), which works in every country.
+GENERIC_WORDS = {
+    "en": """the and of & a an at by in on pvt private ltd limited co company llc inc corp plc group
+        dr doctor drs prof professor dentist dentists dental dentistry clinic clinics hospital medical centre center care
+        health surgery surgeon orthodontic orthodontics aesthetic aesthetics cosmetic skin laser diagnostic lab laboratory
+        pharmacy chemist chemists drugstore restaurant restaurants cafe coffee bakery bakers sweets food foods kitchen grill
+        bbq hotel inn resort salon saloon parlour parlor beauty spa barber barbers hair hairdresser unisex men mens women
+        ladies gents grooming lounge signature bridal makeover nails gym fitness club studio academy school college institute
+        store shop shops mart market supermarket traders trading enterprises services service solutions agency office
+        branch main new old official best top international""",
+    "ur": """dukan dukaan markaz shifa hakeem dawakhana tibbi matab sweets mithai karyana general store bhai sons
+        brothers enterprises traders""",
+    "ar": """al el مطعم مقهى كافيه صالون حلاقة عيادة عيادات مستشفى مركز صيدلية مخبز فندق شركة مؤسسة متجر محل سوق
+        طبيب اسنان أسنان تجميل نادي رياضي مكتب مجموعة فرع matam mataam maqha salon iyada markaz saydaliya sharika""",
+    "ur_script": """دکان کلینک ہسپتال میڈیکل سنٹر سینٹر فارمیسی ریسٹورنٹ ہوٹل بیوٹی پارلر سیلون جم اسکول اکیڈمی""",
+    "fr": """le la les de du des et cabinet clinique centre pharmacie boulangerie patisserie restaurant brasserie salon
+        coiffure coiffeur institut beaute dentaire dentiste docteur medecin sarl sas eurl""",
+    "de": """der die das und gmbh ag kg ohg praxis zahnarzt zahnarztpraxis zahnaerzte arzt apotheke backerei baeckerei
+        bäckerei friseur friseursalon kosmetik restaurant gaststatte gasthaus cafe hotel studio zentrum""",
+    "es": """el la los las de del y sa sl clinica centro farmacia panaderia restaurante cafeteria peluqueria salon belleza
+        dental dentista doctor medico gimnasio hotel tienda""",
+    "tr": """ve ltd sti as klinik merkezi merkez eczane eczanesi firin restoran lokanta kafe kuafor guzellik salonu dis
+        hekimi otel spor""",
+}
+
+
+def _ascii(text: str) -> str:
+    """Latin form of any script (Arabic, Urdu, Cyrillic, Chinese, accents...) so names written in two
+    scripts can still be compared. anyascii is ISC-licensed."""
+    from anyascii import anyascii
+
+    return anyascii(text)
+
+
+GENERIC = frozenset(w for words in GENERIC_WORDS.values() for raw in words.split()
+                    for w in re.sub(r"[^\w\s&]", " ", _ascii(unicodedata.normalize("NFKC", raw)).lower()).split()
+                    if len(w) > 1 or w == "&")  # single letters left over from transliteration would cut real names
+AREA_WORD_SHARE = 0.25  # an address token in >= 25 % of a search's addresses is a place name there
+AREA_WORD_MIN = 3
 
 
 @dataclass
@@ -49,7 +79,7 @@ class RunResult:
 # --- similarity ---------------------------------------------------------------------------------
 
 def _norm(text: str | None) -> str:
-    s = unicodedata.normalize("NFKC", text or "").lower()
+    s = _ascii(unicodedata.normalize("NFKC", text or "")).lower()
     s = re.sub(r"['’`\-_.]", " ", s)
     s = re.sub(r"[^\w\s&]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
@@ -71,19 +101,57 @@ def similarity(a: str | None, b: str | None) -> float:
     return len(ta & tb) / len(ta | tb)
 
 
-def core_name(name: str | None) -> str:
-    words = [w for w in _norm(name).split() if w not in GENERIC]
+def core_name(name: str | None, extra: frozenset[str] = frozenset()) -> str:
+    words = [w for w in _norm(name).split() if w not in GENERIC and w not in extra]
     return " ".join(words) if words else _norm(name)
 
 
-def name_similarity(a: str | None, b: str | None) -> float:
-    ca, cb = core_name(a), core_name(b)
+def area_words(addresses: list[str | None], place_label: str | None = None) -> frozenset[str]:
+    """Place-name tokens for one search: words that appear in a large share of its addresses ("Karachi",
+    "DHA", "Dubai Marina") plus the area label the user picked. Learned per run, so it works anywhere."""
+    docs = [set(_norm(a).split()) for a in addresses if a]
+    counts: dict[str, int] = {}
+    for d in docs:
+        for w in d:
+            counts[w] = counts.get(w, 0) + 1
+    need = max(AREA_WORD_MIN, AREA_WORD_SHARE * len(docs))
+    found = {w for w, n in counts.items() if n >= need and len(w) >= 2 and not w.isdigit()}
+    return frozenset(found | set(_norm(place_label).split()))
+
+
+def _non_latin(text: str | None) -> bool:
+    return any(ch.isalpha() and ord(ch) > 0x024F for ch in text or "")
+
+
+def _skeleton(core: str) -> str:
+    """Consonant outline for names transliterated from scripts that omit vowels (Arabic, Urdu):
+    "albyk" (البيك) -> "bk", "baik" -> "bk". The Arabic article is dropped when glued on."""
+    out = []
+    for w in core.split():
+        if len(w) > 4 and w[:2] in ("al", "el"):
+            w = w[2:]
+        elif len(w) > 3 and w[0] == "l" and w[1] not in "aeiouy":  # anyascii writes ال as a bare "l"
+            w = w[1:]
+        w = re.sub(r"[aeiouy]", "", w)
+        w = re.sub(r"(.)\1+", r"\1", w)
+        if w:
+            out.append(w)
+    return " ".join(out)
+
+
+def name_similarity(a: str | None, b: str | None, extra: frozenset[str] = frozenset()) -> float:
+    ca, cb = core_name(a, extra), core_name(b, extra)
     # "Chai Khana" vs "Chaikhana": transliterated names split words differently, so also compare without spaces.
     sim = max(similarity(ca, cb), similarity(ca.replace(" ", ""), cb.replace(" ", "")))
     wa, wb = set(ca.split()), set(cb.split())
     small = wa if len(wa) <= len(wb) else wb
     # "Aylanto" vs "Aylanto Gulberg": one name contains the other's distinctive words. Capped at
     # 0.8 so containment alone can never reach the auto-merge threshold.
+    if _non_latin(a) != _non_latin(b) or (_non_latin(a) and _non_latin(b)):
+        sa, sb = _skeleton(ca), _skeleton(cb)
+        if sa and sb:
+            # Capped below the near-identical bonus: a script match alone never auto-merges.
+            sim = max(sim, min(0.85, max(similarity(sa, sb), similarity(sa.replace(" ", ""), sb.replace(" ", "")))))
     if small and (wa <= wb or wb <= wa) and len("".join(small)) >= 4:
         # Two or more distinctive words fully inside the other name ("Hadiqa Kiani") is stronger evidence
         # than one, but stays under the 0.9 near-identical bonus so containment never auto-merges alone.
@@ -125,7 +193,7 @@ def _pairs(conn: psycopg.Connection, workspace_id: int, search_id: int) -> list[
     ).fetchall()
 
 
-def _features(r: dict) -> dict:
+def _features(r: dict, extra: frozenset[str] = frozenset()) -> dict:
     same_phone = bool(r["a_phone"]) and r["a_phone"] == r["b_phone"]
     same_domain = bool(r["a_domain"]) and r["a_domain"] == r["b_domain"]
     conflict = None
@@ -136,7 +204,7 @@ def _features(r: dict) -> dict:
     if conflict is None and r["a_phone"] and r["b_phone"] and not same_phone and r["a_domain"] and r["b_domain"] and not same_domain:
         conflict = "contacts"  # both have a phone and a website, and neither matches: two businesses
     f = {
-        "name_sim": name_similarity(r["a_name"], r["b_name"]),
+        "name_sim": name_similarity(r["a_name"], r["b_name"], extra),
         "dist_m": round(float(r["dist"]), 1),
         "addr_sim": round(similarity(r["a_addr"], r["b_addr"]), 3),
         "same_phone": same_phone, "same_domain": same_domain, "conflict": conflict,
@@ -153,7 +221,11 @@ def run(conn: psycopg.Connection, workspace_id: int, search_id: int) -> RunResul
     seen: dict[tuple[int, int], dict] = {}
     for r in _pairs(conn, workspace_id, search_id):
         seen.setdefault((r["a_id"], r["b_id"]), r)
-    scored = sorted(((k, _features(r)) for k, r in seen.items()), key=lambda kv: -kv[1]["score"])
+    search = conn.execute("SELECT params FROM searches WHERE id = %s", (search_id,)).fetchone()
+    addresses = [r["address"] for r in conn.execute(
+        "SELECT b.address FROM search_business sb JOIN businesses b ON b.id = sb.business_id WHERE sb.search_id = %s", (search_id,))]
+    extra = area_words(addresses, ((search or {}).get("params") or {}).get("place_label"))
+    scored = sorted(((k, _features(r, extra)) for k, r in seen.items()), key=lambda kv: -kv[1]["score"])
     result.pairs = len(scored)
     for (a_id, b_id), f in scored:
         if f["score"] < REVIEW_AT:
@@ -174,7 +246,10 @@ def run(conn: psycopg.Connection, workspace_id: int, search_id: int) -> RunResul
             ).fetchone()
             if existing and existing["status"] not in ("pending",):
                 continue  # rejected (or decided) by a human: never re-litigate automatically
-            auto = f["score"] >= AUTO_MERGE_AT and f["conflict"] is None
+            # Google keeps its own listings distinct, so two Google ids never auto-merge. OSM and Foursquare
+            # often hold the same place twice (point + building, stale copy), so near-identical pairs may.
+            auto = f["score"] >= AUTO_MERGE_AT and (
+                f["conflict"] is None or (f["conflict"] in SELF_DUPLICATING and f["score"] >= SAME_SOURCE_AUTO_AT))
             if existing:
                 cand_id = existing["id"]
                 conn.execute("UPDATE merge_candidates SET score = %s, features = %s, updated_at = now() WHERE id = %s",

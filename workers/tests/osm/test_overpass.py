@@ -14,6 +14,16 @@ def load(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
+def test_tags_in_many_languages_and_word_fallback():
+    dentist = ("amenity", "dentist")
+    for kw in ["Zahnarzt", "dentista", "طبيب أسنان", "ڈینٹسٹ", "dental clinic"]:
+        assert dentist in tags.tags_for([kw]), kw
+    assert ("shop", "hairdresser") in tags.tags_for(["beauty salon"]) and ("shop", "beauty") in tags.tags_for(["beauty salon"])
+    assert ("amenity", "bank") in tags.tags_for(["بنك"])
+    assert tags.tags_for(["quantum computing consultancy"]) == []
+    assert tags.tags_for(["real estate agency"]) == [("office", "estate_agent")]
+
+
 def test_tags_for_presets_and_unknown():
     assert ("amenity", "dentist") in tags.tags_for(["Dentist"])
     got = tags.tags_for(["restaurant", "cafe"])
@@ -202,3 +212,31 @@ def test_cache_answers_without_network_and_stale_cache_survives_outage(conn):
     overpass.reset_cooldowns()
     with pytest.raises(Blocked):
         overpass.fetch(q, transport=httpx.MockTransport(down), conn=conn)
+
+
+# --- region-aware routing (own server only where its extract covers) ------------------------
+
+def test_poly_parsing_and_point_in_polygon_with_hole():
+    from leadforge.connectors.osm import regions
+
+    rings = regions.parse_poly((Path(__file__).parent.parent / "fixtures" / "osm" / "square.poly").read_text())
+    assert len(rings) == 2 and rings[1][1] is True
+    assert regions.in_poly(70.2, 24.2, rings)        # inside
+    assert not regions.in_poly(70.5, 24.5, rings)    # in the hole
+    assert not regions.in_poly(72.0, 24.5, rings)    # outside
+
+
+def test_own_server_skipped_outside_loaded_regions(tmp_path, monkeypatch):
+    import shutil
+
+    from leadforge.connectors.osm import regions
+
+    shutil.copy(Path(__file__).parent.parent / "fixtures" / "osm" / "square.poly", tmp_path / "square.poly")
+    (tmp_path / "regions.json").write_text(json.dumps({"regions": [{"id": "test/square", "pbf": "x.pbf", "poly": "square.poly"}]}))
+    monkeypatch.setattr(regions, "OSM_DIR", tmp_path)
+    regions._loaded.cache_clear()
+    monkeypatch.setenv("OVERPASS_URL", OWN)
+
+    assert overpass.endpoints(24.2, 70.2)[0] == OWN
+    assert OWN not in overpass.endpoints(51.5, -0.12)  # London: not loaded -> public mirrors only
+    assert regions.covering_region(24.2, 70.2) == "test/square"

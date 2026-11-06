@@ -14,6 +14,7 @@ import httpx
 
 from leadforge.common.http import USER_AGENT, Blocked
 from leadforge.common.models import SourceRecord
+from leadforge.connectors.osm import regions
 
 ENDPOINT = "https://overpass-api.de/api/interpreter"
 TIMEOUT_S = 60
@@ -110,9 +111,12 @@ OWN_TIMEOUT_S = 75  # our server answers fast or not at all; keep the worst case
 _cooldown: dict[str, tuple[float, float]] = {}
 
 
-def endpoints() -> list[str]:
-    """Our own Overpass first (OVERPASS_URL), then the public mirrors unless OVERPASS_PUBLIC=0."""
+def endpoints(lat: float | None = None, lng: float | None = None) -> list[str]:
+    """Our own Overpass first (OVERPASS_URL) when it covers the point, then the public mirrors unless
+    OVERPASS_PUBLIC=0. Outside every loaded region our server would wrongly answer "nothing here"."""
     own = (os.environ.get("OVERPASS_URL") or "").strip()
+    if own and not regions.own_server_covers(lat, lng):
+        own = ""
     public = [] if os.environ.get("OVERPASS_PUBLIC", "1") == "0" else list(PUBLIC_ENDPOINTS)
     return ([own] if own else []) + [e for e in public if e != own]
 
@@ -157,7 +161,8 @@ def _store(conn, query: str, endpoint: str, data: dict[str, Any]) -> None:
 
 
 def fetch(query: str, transport: httpx.BaseTransport | None = None, *, conn=None,
-          on_attempt: Callable[[], None] | None = None, monotonic: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+          on_attempt: Callable[[], None] | None = None, monotonic: Callable[[], float] = time.monotonic,
+          lat: float | None = None, lng: float | None = None) -> dict[str, Any]:
     """Answer from the 7-day cache, else ask each endpoint in turn (skipping ones cooling down).
     If every endpoint fails, serve a cached answer up to 30 days old, else raise Blocked."""
     hit = cached(conn, query, CACHE_FRESH_DAYS)
@@ -166,7 +171,7 @@ def fetch(query: str, transport: httpx.BaseTransport | None = None, *, conn=None
     last_error = "no endpoint available"
     own = (os.environ.get("OVERPASS_URL") or "").strip()
     with httpx.Client(headers={"User-Agent": USER_AGENT}, transport=transport) as client:
-        for endpoint in endpoints():
+        for endpoint in endpoints(lat, lng):
             until = _cooldown.get(endpoint, (0.0, 0.0))[0]
             if until > monotonic():
                 last_error = f"{endpoint}: cooling down"

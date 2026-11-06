@@ -786,3 +786,14 @@ Golden pairs: `workers/tests/fixtures/dedupe/golden_pairs.json` (built by `scrip
 - Incident: `migrate:fresh --env=testing` wiped the dev database because no `.env.testing` existed. Fixed with a test-only `.env.testing`; Phase 1 numbers stay recorded in §31.
 
 **Addendum (2026-11-07, Foursquare live):** Pakistan extract downloaded (release 2026-10-15, 60,510 open places, 4.4 min). Lahore DHA salons with Maps + OSM + Foursquare: Foursquare added 41 salons, 39 of them not on Google (122 → 160 leads). Fixes found by this test: keyword phrases now also match on their distinctive words ("beauty salon" → "salon"), otherwise Foursquare's short labels matched 1 of 41; salon trade words (hair, unisex, grooming, bridal…) added to the matcher's generic list; a pending pair whose score falls below the threshold on a re-run now leaves the review queue. Coverage stays "insufficient" there: Google and Foursquare overlap on only 2 salons, so no estimate is claimed.
+
+## 33. Worldwide readiness (2026-11-07)
+
+Before Phase 3 the Pakistan-only assumptions were removed:
+
+1. **Foursquare per country, automatic.** The first search in a country downloads that country's extract (newest release found via the Hugging Face API), with heartbeats so the job lease survives the download and an advisory lock so one worker downloads a country once; refreshed after 45 days. UAE: 165,575 open places in 47 s.
+2. **OSM regions by command.** `php artisan leadforge:osm-regions add|remove|set|rebuild <geofabrik-id>` downloads extracts plus border `.poly` files and rebuilds our Overpass from all of them merged (Pakistan + GCC states now, ~415 MB). Workers ask our server only when the search point is inside a loaded border; elsewhere the public mirrors answer (an uncovered own server would wrongly say "nothing here"). Diffs are off (they work for one extract only); refresh monthly with `rebuild`. Gotcha fixed: the image's `/db/init_done` marker must be removed or no rebuild happens.
+3. **Matcher in any language.** Names are transliterated with anyascii (ISC) before comparing; generic trade words cover English, Roman Urdu, Arabic, Urdu script, French, German, Spanish and Turkish; place names are learned per search from its own addresses (Dubai run learned "dubai, marina, jumeirah, tower"); cross-script names also compare their consonant outline ("البيك" ≈ "Al Baik"), capped so it never auto-merges alone. Near-identical OSM or Foursquare twins (score ≥ 0.95) may auto-merge; two Google ids still never do.
+4. **OSM presets in many languages** (44 niches, synonyms in the same languages; whole keyword, else its longest known phrases: "real estate agency" → estate agents).
+
+Live check, Dubai Marina, real estate (Maps + own OSM + Foursquare, country AE): 343 businesses, 139 with email (40 %), 12 on more than one source, Foursquare 139, OSM 5; coverage "low" in two cells (0.18), two insufficient.

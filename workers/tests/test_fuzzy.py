@@ -52,7 +52,7 @@ def test_trigram_similarity_and_core_names():
 
 
 def test_name_similarity_handles_spacing_and_containment():
-    assert fuzzy.name_similarity("Chaikhana", "Chai Khana Gulberg") >= 0.8
+    assert fuzzy.name_similarity("Chaikhana", "Chai Khana Gulberg", frozenset({"gulberg"})) >= 0.8  # area word learned per run
     assert fuzzy.name_similarity("Cafe Aylanto", "Aylanto Gulberg") >= 0.8
     assert fuzzy.name_similarity("Monal Restaurant", "Cosa Nostra Restaurant") < 0.3
     # salon niche (Lahore, 2026-11-07): generic trade words must not make two salons look alike
@@ -176,3 +176,32 @@ def test_pending_pair_that_no_longer_scores_leaves_the_queue(conn, workspace_id,
     fuzzy.run(conn, workspace_id, search)
 
     assert conn.execute("SELECT status FROM merge_candidates").fetchone()["status"] == "superseded"
+
+
+def test_names_in_other_scripts_and_languages():
+    # Arabic script vs its Latin spelling, generic words in Arabic/German/French dropped
+    assert fuzzy.name_similarity("مطعم البيك", "Al Baik Restaurant") >= 0.6
+    assert fuzzy.core_name("Zahnarztpraxis Dr. Müller GmbH") == "muller"
+    assert fuzzy.core_name("Pharmacie du Centre") in ("pharmacie du centre",)  # all generic -> keep the full name
+    assert fuzzy.core_name("Clínica Dental Sonrisa") == "sonrisa"
+
+
+def test_area_words_are_learned_from_addresses():
+    addrs = ["Shop 4, Dubai Marina, Dubai", "Marina Walk, Dubai Marina, Dubai", "JBR, Dubai", "Al Barsha, Dubai", None]
+    words = fuzzy.area_words(addrs, "Dubai Marina")
+    assert {"dubai", "marina"} <= words and "jbr" not in words
+    assert fuzzy.name_similarity("Marina Smiles Dental", "Smiles Dental Clinic", words) >= 0.95
+
+
+def test_near_identical_osm_or_fsq_twins_auto_merge_but_google_twins_never(conn, workspace_id, search):
+    add(conn, workspace_id, search, osm(10, "Media OnClick"))
+    add(conn, workspace_id, search, osm(11, "Media OnClick", north_m=5))
+    add(conn, workspace_id, search, maps(12, "Cafe Aylanto", north_m=400))
+    add(conn, workspace_id, search, maps(13, "Cafe Aylanto", north_m=405))
+
+    result = fuzzy.run(conn, workspace_id, search)
+
+    assert result.auto_merged == 1 and result.queued == 1
+    assert count(conn, "SELECT count(*) AS n FROM businesses WHERE osm_id IS NOT NULL OR name = 'Media OnClick'") == 1
+    assert count(conn, "SELECT count(*) AS n FROM businesses WHERE google_data_id IS NOT NULL") == 2
+    assert count(conn, "SELECT count(*) AS n FROM business_aliases WHERE source = 'osm'") == 1  # second OSM id remembered

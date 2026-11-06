@@ -24,7 +24,7 @@ def osm_area(ctx: Ctx, job: Job) -> None:
 
     # Cached answers first; own server, then public mirrors. Blocked/HTTP errors raise -> retried with
     # backoff by the runner. The heartbeat between endpoints keeps the lease while mirrors are slow.
-    data = overpass.fetch(query, conn=conn, on_attempt=ctx.heartbeat)
+    data = overpass.fetch(query, conn=conn, on_attempt=ctx.heartbeat, lat=pl.get("lat", p["lat"]), lng=pl.get("lng", p["lng"]))
     ctx.heartbeat()
 
     for rec in overpass.parse(data):

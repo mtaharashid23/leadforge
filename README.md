@@ -162,9 +162,17 @@ Seeded for local development only; override with `SEED_ADMIN_PASSWORD`. The seed
 
 Worker (Docker): `DATABASE_URL`, `LEASE_SECONDS` (default 180), `WORKER_ID` (defaults to hostname + PID), `VERIFIER_MODE` (`dns` default; `smtp` probes mail servers, needs outbound port 25 plus `SMTP_HELO` / `SMTP_MAIL_FROM`), `DNS_SERVERS` (resolvers the email verifier queries; default `1.1.1.1,8.8.8.8,9.9.9.9`, or `system`).
 
-Own OpenStreetMap server (free, replaces the overloaded public Overpass): `docker compose --profile osm up -d overpass`. The first start downloads the Pakistan extract from Geofabrik and builds the database (about 20 minutes); other regions via `OVERPASS_EXTRACT_URL` / `OVERPASS_DIFF_URL`. Once, after the first start: `docker compose exec -u root overpass chmod 755 /db` (the image creates it as 0700, which blocks queries). Workers use it automatically (`OVERPASS_URL`), with public mirrors as fallback.
+Own OpenStreetMap server (free, replaces the overloaded public Overpass). Pick the regions you work in, by Geofabrik id, and the command downloads them and rebuilds the server (several regions are merged into one database):
 
-Foursquare OS Places (optional, free): accept the dataset terms on Hugging Face, create a read token, then `docker compose --profile worker run --rm -e HF_TOKEN=... worker python scripts/fsq_extract.py PK`. The extract lands in `workers/data/fsq/` (git-ignored) and the Foursquare source works offline from then on.
+```bash
+php artisan leadforge:osm-regions add asia/gcc-states
+php artisan leadforge:osm-regions            # list
+php artisan leadforge:osm-regions rebuild    # monthly refresh
+```
+
+Workers ask it only for searches inside a loaded region (Geofabrik border files) and use the public mirrors elsewhere.
+
+Foursquare OS Places (optional, free): accept the dataset terms on Hugging Face, create a read token and put `HF_TOKEN=...` in `.env`. The first search in a country downloads that country's extract automatically (a few minutes, once; refreshed after 45 days) into `workers/data/fsq/` (git-ignored); every search after that runs offline.
 
 Test database: `php artisan migrate --env=testing` (`.env.testing` points only at `leadforge_test`). Never run `migrate:fresh` without checking which database it targets.
 </details>
