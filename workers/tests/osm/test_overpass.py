@@ -115,3 +115,90 @@ def test_fetch_treats_200_with_runtime_error_remark_as_failure():
 
     assert overpass.fetch("[out:json];", transport=httpx.MockTransport(handler)) == {"elements": [{"id": 1}]}
     assert len(calls) == 2
+
+
+# --- own server first, cooldowns, cache (Phase 2 plan Task 7) ----------------------------------
+
+OWN = "http://overpass/api/interpreter"
+
+
+def test_own_server_is_tried_first(monkeypatch):
+    monkeypatch.setenv("OVERPASS_URL", OWN)
+    hits = []
+
+    def handler(request):
+        hits.append(str(request.url))
+        return httpx.Response(200, json={"elements": [{"id": 9}]})
+
+    assert overpass.fetch("[out:json];own", transport=httpx.MockTransport(handler)) == {"elements": [{"id": 9}]}
+    assert hits == [OWN]
+    monkeypatch.setenv("OVERPASS_PUBLIC", "0")
+    assert overpass.endpoints() == [OWN]
+
+
+def test_failed_endpoint_cools_down_and_is_skipped(monkeypatch):
+    monkeypatch.setenv("OVERPASS_URL", OWN)
+    clock = [1000.0]
+    hits = []
+
+    def handler(request):
+        hits.append(str(request.url))
+        if str(request.url) == OWN:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200, json={"elements": []})
+
+    t = httpx.MockTransport(handler)
+    overpass.fetch("[out:json];a", transport=t, monotonic=lambda: clock[0])
+    overpass.fetch("[out:json];b", transport=t, monotonic=lambda: clock[0] + 10)  # own still cooling down (30 s)
+    overpass.fetch("[out:json];c", transport=t, monotonic=lambda: clock[0] + 31)  # cooled down: tried again
+    assert hits.count(OWN) == 2 and len(hits) == 5
+
+
+def test_retry_after_sets_cooldown_and_429_still_blocks():
+    urls = []
+
+    def handler(request):
+        urls.append(str(request.url))
+        return httpx.Response(429, headers={"retry-after": "120"})
+
+    with pytest.raises(Blocked):
+        overpass.fetch("[out:json];", transport=httpx.MockTransport(handler), monotonic=lambda: 0.0)
+    assert urls == [overpass.PUBLIC_ENDPOINTS[0]]  # never hops to another server to dodge a rate limit
+    assert overpass._cooldown[overpass.PUBLIC_ENDPOINTS[0]][1] == 120
+    with pytest.raises(Blocked):
+        overpass.fetch("[out:json];", transport=httpx.MockTransport(handler), monotonic=lambda: 100.0)
+    assert urls[1] == overpass.PUBLIC_ENDPOINTS[1]  # the rate-limited server is left alone for its Retry-After
+
+
+def test_heartbeat_called_before_each_attempt():
+    beats = []
+
+    def handler(request):
+        return httpx.Response(503)
+
+    with pytest.raises(Blocked):
+        overpass.fetch("[out:json];", transport=httpx.MockTransport(handler), on_attempt=lambda: beats.append(1))
+    assert len(beats) == len(overpass.PUBLIC_ENDPOINTS)
+
+
+def test_cache_answers_without_network_and_stale_cache_survives_outage(conn):
+    def ok(request):
+        return httpx.Response(200, json={"elements": [{"id": 1}]})
+
+    def down(request):
+        return httpx.Response(503)
+
+    q = "[out:json];cached"
+    assert overpass.fetch(q, transport=httpx.MockTransport(ok), conn=conn) == {"elements": [{"id": 1}]}
+
+    def boom(request):  # pragma: no cover - must not be called on a fresh cache hit
+        raise AssertionError("network used despite fresh cache")
+
+    assert overpass.fetch(q, transport=httpx.MockTransport(boom), conn=conn) == {"elements": [{"id": 1}]}
+    conn.execute("UPDATE overpass_cache SET fetched_at = now() - interval '10 days'")
+    overpass.reset_cooldowns()
+    assert overpass.fetch(q, transport=httpx.MockTransport(down), conn=conn) == {"elements": [{"id": 1}]}  # stale but served
+    conn.execute("UPDATE overpass_cache SET fetched_at = now() - interval '40 days'")
+    overpass.reset_cooldowns()
+    with pytest.raises(Blocked):
+        overpass.fetch(q, transport=httpx.MockTransport(down), conn=conn)

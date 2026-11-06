@@ -1,0 +1,473 @@
+{
+ "source": "searches [3, 4], labelled 2026-11-07",
+ "pairs": [
+  {
+   "a": "Apna Microfinance Bank",
+   "b": "Apna Bank",
+   "a_addr": "V229+63P, I.I Chundrigar Rd, City Railway Colony, Karachi, Pakistan",
+   "b_addr": null,
+   "dist_m": 9.6,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "The Bank Of Punjab",
+   "b": "The Bank of Punjab",
+   "a_addr": "Schon Centre, I.I Chundrigar Rd, Saddar Karachi, Pakistan",
+   "b_addr": null,
+   "dist_m": 7.3,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "The Bank Of Punjab",
+   "b": "Burj Bank Limited",
+   "a_addr": "Schon Centre, I.I Chundrigar Rd, Saddar Karachi, Pakistan",
+   "b_addr": "I.I. Chundrigar Road, Karachi",
+   "dist_m": 94.5,
+   "label": "different",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Summit Bank",
+   "b": "Summit Bank",
+   "a_addr": "V248+PP2, Burns Road, Karachi, Pakistan",
+   "b_addr": "V248+PP2 Burns Road,, Karachi",
+   "dist_m": 10.0,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "VIP Fitness",
+   "b": "VIP Fitness",
+   "a_addr": "Shop 9, Ayesha Plaza, Block D Jinnah Ave, G 6/2 Blue Area, Islamabad, 44000, Pakistan",
+   "b_addr": "Jinnah Avenue, اسلام آباد",
+   "dist_m": 12.6,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Ems Fitness by ZK",
+   "b": "EMS Fitness By ZK",
+   "a_addr": "2nd Floor, mount View plaza, School Rd, F-6 Markaz F 6 Markaz F-6, Islamabad, 44000, Pakistan",
+   "b_addr": "First Floor, Mount View Plaza School Road, Super Market, F-6 Markaz",
+   "dist_m": 4.9,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Askari Bank Ltd. (AKBL)",
+   "b": "Apna Bank",
+   "a_addr": "V228+8QV, I.I Chundrigar Rd, Saddar City Railway Colony, Karachi, Pakistan",
+   "b_addr": null,
+   "dist_m": 92.1,
+   "label": "different",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Askari Bank Ltd. (AKBL)",
+   "b": "Askari bank",
+   "a_addr": "V228+8QV, I.I Chundrigar Rd, Saddar City Railway Colony, Karachi, Pakistan",
+   "b_addr": "I.I. Chundrigar Road, Karachi",
+   "dist_m": 54.2,
+   "label": "unsure",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Meezan Bank - Urdu Bazar Branch",
+   "b": "Meezan Bank - Urdu Bazar Branch",
+   "a_addr": "Anfal Centre, Aram Bagh Rambagh Quarters, Karachi, Pakistan",
+   "b_addr": "V258+PC Anfal centre, Aram Bagh Rambagh Quarters,, Karachi",
+   "dist_m": 11.7,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Meezan Bank - Urdu Bazar Branch",
+   "b": "Askari Bank Urdu Bazar Branch",
+   "a_addr": "Anfal Centre, Aram Bagh Rambagh Quarters, Karachi, Pakistan",
+   "b_addr": "V258+89 2 floor, Makkah Center, office #104 105, Robson Rd,, Karachi",
+   "dist_m": 109.7,
+   "label": "different",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Meezan Bank - PNSC Branch",
+   "b": "Meezan Bank P.N.S.C Branch",
+   "a_addr": "Ground floor at, 37- A, off Moulvi Tamizuddin Khan Road, Lalazar Area Lalazar, Karachi, Pakistan",
+   "b_addr": "Lalazar Road Number 1, Karachi, 75020",
+   "dist_m": 12.0,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "State Bank Of Pakistan (Bolton Market).",
+   "b": "State Bank Library Building",
+   "a_addr": "Building, Muhammad Ali Jinnah Rd, Bolton Market Seari Quarters, Karachi, 74200, Pakistan",
+   "b_addr": "M.A. Jinnah Road, Karachi",
+   "dist_m": 10.4,
+   "label": "different",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "State Bank Of Pakistan (Bolton Market).",
+   "b": "State Bank Of Pakistan",
+   "a_addr": "Building, Muhammad Ali Jinnah Rd, Bolton Market Seari Quarters, Karachi, 74200, Pakistan",
+   "b_addr": "M.A. Jinnah Road, Karachi",
+   "dist_m": 13.2,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "State Bank of Pakistan",
+   "b": "Burj Bank",
+   "a_addr": "RXXX+8GC, I.I Chundrigar Rd, Lalazar, Karachi, 74000, Pakistan",
+   "b_addr": "I.I. Chundrigar Road, Karachi",
+   "dist_m": 83.1,
+   "label": "different",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "State Bank of Pakistan",
+   "b": "State Bank of Pakistan",
+   "a_addr": "RXXX+8GC, I.I Chundrigar Rd, Lalazar, Karachi, 74000, Pakistan",
+   "b_addr": null,
+   "dist_m": 66.6,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "State Bank of Pakistan",
+   "b": "State Bank of Pakistan",
+   "a_addr": "RXXX+8GC, I.I Chundrigar Rd, Lalazar, Karachi, 74000, Pakistan",
+   "b_addr": "Karachi",
+   "dist_m": 100.8,
+   "label": "unsure",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "State Bank of Pakistan",
+   "b": "State Bank of Pakistan",
+   "a_addr": "RXXX+8GC, I.I Chundrigar Rd, Lalazar, Karachi, 74000, Pakistan",
+   "b_addr": null,
+   "dist_m": 38.3,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Allied Bank Ltd. (ABL)",
+   "b": "Allied Bank Ltd. (ABL)",
+   "a_addr": "GK 2/30 Paria St, Kharadar Ghulam Hussain Kasim Quarters, Karachi, Pakistan",
+   "b_addr": "GK 2/30 Paria St, Kharadar Ghulam Hussain Kasim Quarters,, Karachi",
+   "dist_m": 7.3,
+   "label": "same",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Allied Bank Ltd. (ABL)",
+   "b": "Bank Al-Habib",
+   "a_addr": "GK 2/30 Paria St, Kharadar Ghulam Hussain Kasim Quarters, Karachi, Pakistan",
+   "b_addr": "GK 2/30 Paria St, Kharadar Ghulam Hussain Kasim Quarters,, Karachi",
+   "dist_m": 98.4,
+   "label": "different",
+   "kind": "maps-osm"
+  },
+  {
+   "a": "Safa Fitness Club",
+   "b": "Safa Gold Mall",
+   "a_addr": "Safa Gold mall, College Road, F-7 Markaz, Jinnah Super, Islamabad, 46000, F 7 Markaz F-7, 44000, Pakistan",
+   "b_addr": "Plot No 5 College Road, Markaz, F-7 Markaz F 7 Markaz F-7, Islamabad, 46000, Pakistan",
+   "dist_m": 42.9,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "faysal bank limited",
+   "b": "Bank Al Falah",
+   "a_addr": "V224+XVM, New Chali, Karachi, Pakistan",
+   "b_addr": "Plot No. S.R.7، 23 Campbell St، Paper Market New Chali, Karachi, Pakistan",
+   "dist_m": 14.5,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Allied Bank Ltd. (ABL)",
+   "b": "Bank Alfalah",
+   "a_addr": "R2WF+HR9, MT Khan Rd, Civil Lines Karachi, Pakistan",
+   "b_addr": "R2WF+3QM, Civil Lines Karachi, Pakistan",
+   "dist_m": 132.7,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "National Bank of Pakistan (NBP)",
+   "b": "Allied Bank Ltd. (ABL)",
+   "a_addr": "R2WF+HWM, Civil Lines Karachi, Pakistan",
+   "b_addr": "R2WF+HR9, MT Khan Rd, Civil Lines Karachi, Pakistan",
+   "dist_m": 18.6,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Askari Bank Ltd. (AKBL)",
+   "b": "United Bank Ltd. (UBL) - Al-Rehman Br.",
+   "a_addr": "V228+8QV, I.I Chundrigar Rd, Saddar City Railway Colony, Karachi, Pakistan",
+   "b_addr": "V228+5JR, City Railway Colony, Karachi, Pakistan",
+   "dist_m": 59.2,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "The Bank Of Punjab",
+   "b": "Askari Bank Ltd. (AKBL)",
+   "a_addr": "Schon Centre, I.I Chundrigar Rd, Saddar Karachi, Pakistan",
+   "b_addr": "V228+8QV, I.I Chundrigar Rd, Saddar City Railway Colony, Karachi, Pakistan",
+   "dist_m": 83.5,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Meezan Bank - New Challi Branch",
+   "b": "faysal bank limited",
+   "a_addr": "Fakhri Trade Centre, Plot No. SR-6, 10 Shahrah-e-Liaquat, New Chali, Karachi, Pakistan",
+   "b_addr": "V224+XVM, New Chali, Karachi, Pakistan",
+   "dist_m": 62.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Apna Microfinance Bank",
+   "b": "The Bank Of Punjab",
+   "a_addr": "V229+63P, I.I Chundrigar Rd, City Railway Colony, Karachi, Pakistan",
+   "b_addr": "Schon Centre, I.I Chundrigar Rd, Saddar Karachi, Pakistan",
+   "dist_m": 39.8,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Meezan Bank - New Challi Branch",
+   "b": "Bank Al Falah",
+   "a_addr": "Fakhri Trade Centre, Plot No. SR-6, 10 Shahrah-e-Liaquat, New Chali, Karachi, Pakistan",
+   "b_addr": "Plot No. S.R.7، 23 Campbell St، Paper Market New Chali, Karachi, Pakistan",
+   "dist_m": 76.7,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Apna Microfinance Bank",
+   "b": "Askari Bank Ltd. (AKBL)",
+   "a_addr": "V229+63P, I.I Chundrigar Rd, City Railway Colony, Karachi, Pakistan",
+   "b_addr": "V228+8QV, I.I Chundrigar Rd, Saddar City Railway Colony, Karachi, Pakistan",
+   "dist_m": 87.0,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "National Bank of Pakistan (NBP)",
+   "b": "Bank Alfalah",
+   "a_addr": "R2WF+HWM, Civil Lines Karachi, Pakistan",
+   "b_addr": "R2WF+3QM, Civil Lines Karachi, Pakistan",
+   "dist_m": 141.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Apna Microfinance Bank",
+   "b": "United Bank Ltd. (UBL) - Al-Rehman Br.",
+   "a_addr": "V229+63P, I.I Chundrigar Rd, City Railway Colony, Karachi, Pakistan",
+   "b_addr": "V228+5JR, City Railway Colony, Karachi, Pakistan",
+   "dist_m": 122.8,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "The Bank Of Punjab",
+   "b": "United Bank Ltd. (UBL) - Al-Rehman Br.",
+   "a_addr": "Schon Centre, I.I Chundrigar Rd, Saddar Karachi, Pakistan",
+   "b_addr": "V228+5JR, City Railway Colony, Karachi, Pakistan",
+   "dist_m": 134.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Reform Pilates & Aerial",
+   "b": "The Foundry Performance Club | Islamabad",
+   "a_addr": "56-F, Nazim-ud-din Rd, adjacent to Beverly Centre, F 6/1 Blue Area, Islamabad, 44000, Pakistan",
+   "b_addr": "First Floor, Beverly Centre, 7 & 8 Jinnah Ave, F 6/1 Blue Area, Islamabad, 44000, Pakistan",
+   "dist_m": 75.1,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Seven Breaths Yoga & Wellness",
+   "b": "Metafitnosis",
+   "a_addr": "1, C Tower, Kohistan Rd, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "b_addr": "5th Floor 1, C Tower, Markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 2.8,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Omnifarious Gym",
+   "b": "Get Fit Islamabad",
+   "a_addr": "Shop 13-14, 3rd Floor, Main F-7 Markaz, Union Gold Mall Opposite Flower Market, adjacent to Standard Chartered Bank, F 7 Markaz F-7, Islamabad, Pakistan",
+   "b_addr": "3rd Floor Jinnah, Union Gold Mall, Super, F-7 Markaz F 7 Markaz F-7, Islamabad, 44210, Pakistan",
+   "dist_m": 9.0,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "The Gym Shop",
+   "b": "VIP Fitness",
+   "a_addr": "Rizwan Plaza, Jinnah Ave, Block D G 6/2 Blue Area, Islamabad, Pakistan",
+   "b_addr": "Shop 9, Ayesha Plaza, Block D Jinnah Ave, G 6/2 Blue Area, Islamabad, 44000, Pakistan",
+   "dist_m": 15.7,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Centaurus Mall 2BR Xbox Pool, Gym City View - Two-Bedroom Apartment",
+   "b": "Ali Raza Tgi, trainer",
+   "a_addr": "F 8/4 F-8, Islamabad, Pakistan",
+   "b_addr": "F, The Centaurus, 8 Islamabad Islamabad PK, F 8/4 F-8, Islamabad, 44100, Pakistan",
+   "dist_m": 53.1,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "The Gym Shop",
+   "b": "B Fit",
+   "a_addr": "Rizwan Plaza, Jinnah Ave, Block D G 6/2 Blue Area, Islamabad, Pakistan",
+   "b_addr": "Shop no 7 & 8, Aysha Plaza, Blue, Area G 6/2 Blue Area, Islamabad, 44000, Pakistan",
+   "dist_m": 25.0,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Ems Fitness by ZK",
+   "b": "AimFit Fitness Studio",
+   "a_addr": "2nd Floor, mount View plaza, School Rd, F-6 Markaz F 6 Markaz F-6, Islamabad, 44000, Pakistan",
+   "b_addr": "2nd floor, 24 School Rd, F-6 Markaz F 6/3 F-6, Islamabad, 44220, Pakistan",
+   "dist_m": 34.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "VIP Fitness",
+   "b": "B Fit",
+   "a_addr": "Shop 9, Ayesha Plaza, Block D Jinnah Ave, G 6/2 Blue Area, Islamabad, 44000, Pakistan",
+   "b_addr": "Shop no 7 & 8, Aysha Plaza, Blue, Area G 6/2 Blue Area, Islamabad, 44000, Pakistan",
+   "dist_m": 35.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Unique Fitness",
+   "b": "K.O Fitness",
+   "a_addr": "P3HG+VC6 Islamabad &, F-6 Markaz F 6 Markaz F-6, Rawalpindi, 44000, Pakistan",
+   "b_addr": "P3HG+VHV, F-6 Markaz F 6 Markaz F-6, Islamabad, Pakistan",
+   "dist_m": 39.4,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "ARMONIA PILATES CLUB",
+   "b": "Power Fitness Zone Gym",
+   "a_addr": "Square one commercial building, 14 H markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "b_addr": "14-D markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 90.0,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Alpha Gym",
+   "b": "Get Fit Islamabad",
+   "a_addr": "2nd floor City Centre Plaza, F-7 Markaz F 7 Markaz F-7, Islamabad, 44000, Pakistan",
+   "b_addr": "3rd Floor Jinnah, Union Gold Mall, Super, F-7 Markaz F 7 Markaz F-7, Islamabad, 44210, Pakistan",
+   "dist_m": 88.1,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Omnifarious Gym",
+   "b": "Alpha Gym",
+   "a_addr": "Shop 13-14, 3rd Floor, Main F-7 Markaz, Union Gold Mall Opposite Flower Market, adjacent to Standard Chartered Bank, F 7 Markaz F-7, Islamabad, Pakistan",
+   "b_addr": "2nd floor City Centre Plaza, F-7 Markaz F 7 Markaz F-7, Islamabad, 44000, Pakistan",
+   "dist_m": 96.0,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "360 Fitness",
+   "b": "ARMONIA PILATES CLUB",
+   "a_addr": "P26Q+H47, F-8 Markaz F 8 Markaz F-8, Islamabad, Pakistan",
+   "b_addr": "Square one commercial building, 14 H markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 112.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Shigri's Fitness Studio",
+   "b": "AimFit Fitness Studio",
+   "a_addr": "Block 5-B, 2nd floor, F-6 Markaz F 6 Markaz F-6, Islamabad, 44000, Pakistan",
+   "b_addr": "2nd floor, 24 School Rd, F-6 Markaz F 6/3 F-6, Islamabad, 44220, Pakistan",
+   "dist_m": 115.6,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Tai Chi Health Club 太极养生堂 F8店",
+   "b": "Seven Breaths Yoga & Wellness",
+   "a_addr": "Oriental Hotel, Upper Ground, Kohistan Rd, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "b_addr": "1, C Tower, Kohistan Rd, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 120.4,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Tai Chi Health Club 太极养生堂 F8店",
+   "b": "Metafitnosis",
+   "a_addr": "Oriental Hotel, Upper Ground, Kohistan Rd, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "b_addr": "5th Floor 1, C Tower, Markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 122.7,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "360 Fitness",
+   "b": "Power Fitness Zone Gym",
+   "a_addr": "P26Q+H47, F-8 Markaz F 8 Markaz F-8, Islamabad, Pakistan",
+   "b_addr": "14-D markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 134.4,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Shigri's Fitness Studio",
+   "b": "Ems Fitness by ZK",
+   "a_addr": "Block 5-B, 2nd floor, F-6 Markaz F 6 Markaz F-6, Islamabad, 44000, Pakistan",
+   "b_addr": "2nd Floor, mount View plaza, School Rd, F-6 Markaz F 6 Markaz F-6, Islamabad, 44000, Pakistan",
+   "dist_m": 136.9,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Tai Chi Health Club 太极养生堂 F8店",
+   "b": "ARMONIA PILATES CLUB",
+   "a_addr": "Oriental Hotel, Upper Ground, Kohistan Rd, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "b_addr": "Square one commercial building, 14 H markaz, F-8 Markaz F 8 Markaz F-8, Islamabad, 44000, Pakistan",
+   "dist_m": 141.3,
+   "label": "different",
+   "kind": "google-google"
+  },
+  {
+   "a": "Safa Fitness Club",
+   "b": "Iron Asylum Islamabad",
+   "a_addr": "Safa Gold mall, College Road, F-7 Markaz, Jinnah Super, Islamabad, 46000, F 7 Markaz F-7, 44000, Pakistan",
+   "b_addr": "Jinnah super market, Foliage mall, Block 1B Bhittai Rd, behind Kabul restaurant, F 7 Markaz F-7, Islamabad, Pakistan",
+   "dist_m": 148.4,
+   "label": "different",
+   "kind": "google-google"
+  }
+ ]
+}

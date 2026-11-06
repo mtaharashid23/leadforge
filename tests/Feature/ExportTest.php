@@ -85,4 +85,27 @@ class ExportTest extends TestCase
 
         $this->actingAs($owner)->spa()->getJson("/api/v1/searches/{$search->id}/export?format=pdf")->assertStatus(422);
     }
+
+    public function test_export_separates_guessed_emails_and_drops_invalid_ones(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $this->makeBusiness($search, ['name' => 'Verified Dental', 'email' => 'hello@vd.pk', 'email_verdict' => 'likely_valid',
+            'phone_e164' => '+923001234567', 'phone_verdict' => 'verified', 'tier' => 'promising'], [
+                ['email', 'hello@vd.pk', ['verdict' => 'likely_valid']],
+                ['email', 'old@gone.pk', ['verdict' => 'invalid']],
+                ['email', 'info@vd.pk', ['origin' => 'guessed', 'verdict' => 'risky']],
+            ]);
+
+        $csv = $this->actingAs($owner)->spa()->get("/api/v1/searches/{$search->id}/export?format=csv")->streamedContent();
+        $lines = array_values(array_filter(explode("\n", trim(substr($csv, 3)))));
+        $row = array_combine(str_getcsv($lines[0]), str_getcsv($lines[1]));
+
+        $this->assertSame('hello@vd.pk', $row['Email']);
+        $this->assertSame('likely_valid', $row['Email verdict']);
+        $this->assertSame('info@vd.pk', $row['Guessed emails (unverified)']);
+        $this->assertSame('verified', $row['Phone verdict']);
+        $this->assertSame('promising', $row['Tier']);
+        $this->assertStringNotContainsString('old@gone.pk', $csv);
+    }
 }

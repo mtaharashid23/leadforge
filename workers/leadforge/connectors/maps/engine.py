@@ -21,7 +21,7 @@ from playwright.sync_api import Error as PlaywrightError
 from leadforge.common.models import SourceRecord
 
 from .grid import Cell
-from .parser import decode_body, parse_entries, result_entries
+from .parser import decode_body, parse_entries, parse_place, result_entries
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ RESULT_CAP = 20
 BLOCK_STATUSES = frozenset({403, 429, 503})
 MAX_EMPTY_IN_A_ROW = 3
 SEARCH_RESPONSE_MARK = "/search?tbm=map"
+PLACE_RESPONSE_MARK = "/maps/preview/place"
 _BLOCKED_RESOURCES = frozenset({"image", "font", "media"})
 _REJECT_LABEL = re.compile(r"reject all|alle ablehnen|tout refuser|rechazar todo|rifiuta tutto", re.I)
 
@@ -114,12 +115,55 @@ class MapsEngine:
             except PlaywrightError:
                 pass
 
+    def place_url(self, place_id: str) -> str:
+        return f"https://www.google.com/maps/place/?q=place_id:{quote(place_id, safe='')}&hl={quote(self.hl)}&gl={quote(self.gl)}"
+
+    def place(self, place_id: str) -> MapsResult:
+        """Full mode: the place page's own details response (`/maps/preview/place`, same layout at d[6]).
+        Only what the public page shows is kept: logged-out visitors get Google's limited view, which
+        hides reviews, so review counts are never taken from it."""
+        if self.blocked:
+            return MapsResult(blocked=True, reason=f"session_blocked:{self.block_reason}")
+        if self._ctx is None:
+            self.start()
+        self._polite_wait()
+        page = self._ctx.new_page()
+        try:
+            got = self._capture(page, self.place_url(place_id), PLACE_RESPONSE_MARK)
+            if isinstance(got, MapsResult):
+                return got
+            rec = parse_place(_place_array(decode_body(got)))
+            self._empty_streak = 0
+            if rec is None:
+                return MapsResult(reason="empty_results")
+            rec.review_count = None  # hidden in limited view; never extracted
+            return MapsResult(records=[rec])
+        finally:
+            self._last_nav = time.monotonic()
+            try:
+                page.close()
+            except PlaywrightError:
+                pass
+
     def _search_on(self, page: Page, query: str, cell: Cell) -> MapsResult:
+        got = self._capture(page, self.url_for(query, cell), SEARCH_RESPONSE_MARK)
+        if isinstance(got, MapsResult):
+            return got
+        entries = result_entries(decode_body(got))
+        records = parse_entries(entries) if entries else []
+        self._empty_streak = 0  # a real search response arrived, so the session is healthy
+        if not records:
+            return MapsResult(reason="empty_results")
+        return MapsResult(records=records, capped=len(records) >= RESULT_CAP)
+
+    def _capture(self, page: Page, url: str, mark: str) -> str | MapsResult:
+        """Load `url` and return the body of the first response whose URL contains `mark`, or a
+        MapsResult describing the block/empty outcome."""
         hits: list[Response] = []
-        page.on("response", lambda r: hits.append(r) if SEARCH_RESPONSE_MARK in r.url else None)
+        page.on("response", lambda r: hits.append(r) if mark in r.url else None)
         self.navigations += 1
         try:
-            doc = page.goto(self.url_for(query, cell), wait_until="domcontentloaded", timeout=30_000)
+            doc = page.goto(url, wait_until="domcontentloaded", timeout=30_000)
         except PlaywrightError as exc:
             log.warning("maps navigation failed: %s", exc)
             return self._empty("navigation_error")
@@ -142,16 +186,10 @@ class MapsEngine:
             return self._empty("no_search_response")
 
         try:
-            body = hits[0].text()
+            return hits[0].text()
         except PlaywrightError as exc:
-            log.warning("maps search body unreadable: %s", exc)
+            log.warning("maps body unreadable: %s", exc)
             return self._empty("unreadable_response")
-        entries = result_entries(decode_body(body))
-        records = parse_entries(entries) if entries else []
-        self._empty_streak = 0  # a real search response arrived, so the session is healthy
-        if not records:
-            return MapsResult(reason="empty_results")
-        return MapsResult(records=records, capped=len(records) >= RESULT_CAP)
 
     # ------------------------------------------------------------------ helpers
 
@@ -210,3 +248,8 @@ def _route_filter(route) -> None:
         route.abort()
     else:
         route.continue_()
+
+
+def _place_array(d) -> list | None:
+    """The place details live at d[6] of the preview response."""
+    return d[6] if isinstance(d, list) and len(d) > 6 and isinstance(d[6], list) else None

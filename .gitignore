@@ -38,3 +38,6 @@ __pycache__/
 
 # Local agent/editor config
 /.claude/
+
+# Downloaded datasets (Foursquare extracts etc.)
+workers/data/

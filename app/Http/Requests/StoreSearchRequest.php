@@ -29,7 +29,7 @@ class StoreSearchRequest extends FormRequest
                 'params.country' => ['required', 'string', 'size:2', 'alpha'],
                 'params.place_label' => ['sometimes', 'nullable', 'string', 'max:200'],
                 'params.sources' => ['required', 'array', 'min:1'],
-                'params.sources.*' => ['required', 'string', 'in:maps,osm'],
+                'params.sources.*' => ['required', 'string', 'in:maps,osm,fsq'],
             ],
             default => [
                 'params.steps' => ['required', 'integer', 'min:1', 'max:100'],

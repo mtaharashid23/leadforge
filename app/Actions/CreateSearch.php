@@ -64,7 +64,7 @@ class CreateSearch
             'radius_km' => (float) $p['radius_km'],
             'country' => strtoupper($p['country']),
             'place_label' => $p['place_label'] ?? null,
-            'sources' => array_values(array_intersect(['maps', 'osm'], $p['sources'])),
+            'sources' => array_values(array_intersect(['maps', 'osm', 'fsq'], $p['sources'])),
         ];
     }
 }

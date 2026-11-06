@@ -1,5 +1,5 @@
 <script setup>
-import { PhArrowLeft, PhArrowUpRight, PhGoogleLogo, PhMapTrifold, PhWarningCircle, PhX } from '@phosphor-icons/vue';
+import { PhArrowLeft, PhArrowUpRight, PhGoogleLogo, PhMapPin, PhMapTrifold, PhWarningCircle, PhX } from '@phosphor-icons/vue';
 import { useToast } from 'primevue/usetoast';
 import { computed, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -140,6 +140,7 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
                         <div class="flex flex-wrap gap-2" role="group" aria-label="Sources">
                             <button type="button" class="chip-toggle" :aria-pressed="form.sources.includes('maps')" @click="toggleSource('maps')"><PhGoogleLogo :size="15" weight="light" /> Google Maps</button>
                             <button type="button" class="chip-toggle" :aria-pressed="form.sources.includes('osm')" @click="toggleSource('osm')"><PhMapTrifold :size="15" weight="light" /> OpenStreetMap</button>
+                            <button type="button" class="chip-toggle" :aria-pressed="form.sources.includes('fsq')" title="Foursquare open places, used when its country data has been downloaded" @click="toggleSource('fsq')"><PhMapPin :size="15" weight="light" /> Foursquare</button>
                         </div>
                     </div>
 

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -86,29 +91,101 @@ def parse(data: dict[str, Any]) -> list[SourceRecord]:
     return records
 
 
-# Public Overpass instances, tried in order. Each is a separate volunteer server: we move to the next
-# only when one is overloaded or down (timeouts / 5xx), never to dodge a 429 rate limit.
-ENDPOINTS = (
+# Public Overpass instances, tried after our own server. Each is a separate volunteer server: we move to
+# the next only when one is overloaded or down (timeouts / 5xx), never to dodge a 429 rate limit.
+PUBLIC_ENDPOINTS = (
     ENDPOINT,
     "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 )
+ENDPOINTS = PUBLIC_ENDPOINTS  # kept for callers/tests that refer to the public list
+
+COOLDOWN_MIN_S = 30
+COOLDOWN_MAX_S = 300
+CACHE_FRESH_DAYS = 7
+CACHE_STALE_DAYS = 30
+OWN_TIMEOUT_S = 75  # our server answers fast or not at all; keep the worst case inside the job lease
+
+# endpoint -> (cooldown until (monotonic s), last cooldown length). Per worker process.
+_cooldown: dict[str, tuple[float, float]] = {}
 
 
-def fetch(query: str, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
-    last_error = "no endpoint tried"
-    with httpx.Client(timeout=httpx.Timeout(TIMEOUT_S + 30, connect=10), headers={"User-Agent": USER_AGENT},
-                      transport=transport) as client:
-        for endpoint in ENDPOINTS:
+def endpoints() -> list[str]:
+    """Our own Overpass first (OVERPASS_URL), then the public mirrors unless OVERPASS_PUBLIC=0."""
+    own = (os.environ.get("OVERPASS_URL") or "").strip()
+    public = [] if os.environ.get("OVERPASS_PUBLIC", "1") == "0" else list(PUBLIC_ENDPOINTS)
+    return ([own] if own else []) + [e for e in public if e != own]
+
+
+def _cool(endpoint: str, retry_after: str | None, now: float) -> None:
+    prev = _cooldown.get(endpoint, (0.0, 0.0))[1]
+    try:
+        wait = float(retry_after) if retry_after else min(COOLDOWN_MAX_S, max(COOLDOWN_MIN_S, prev * 2))
+    except ValueError:
+        wait = min(COOLDOWN_MAX_S, max(COOLDOWN_MIN_S, prev * 2))
+    wait = min(max(wait, COOLDOWN_MIN_S), COOLDOWN_MAX_S)
+    _cooldown[endpoint] = (now + wait, wait)
+
+
+def reset_cooldowns() -> None:
+    _cooldown.clear()
+
+
+def _query_hash(query: str) -> str:
+    return hashlib.sha256(query.encode("utf-8")).hexdigest()
+
+
+def cached(conn, query: str, max_age_days: int) -> dict[str, Any] | None:
+    if conn is None:
+        return None
+    row = conn.execute(
+        "SELECT body FROM overpass_cache WHERE query_hash = %s AND fetched_at > now() - make_interval(days => %s)",
+        (_query_hash(query), max_age_days),
+    ).fetchone()
+    return row["body"] if row else None
+
+
+def _store(conn, query: str, endpoint: str, data: dict[str, Any]) -> None:
+    if conn is None:
+        return
+    conn.execute(
+        """INSERT INTO overpass_cache (query_hash, body, endpoint, elements, fetched_at) VALUES (%s, %s, %s, %s, now())
+           ON CONFLICT (query_hash) DO UPDATE SET body = EXCLUDED.body, endpoint = EXCLUDED.endpoint,
+               elements = EXCLUDED.elements, fetched_at = now()""",
+        (_query_hash(query), json.dumps(data), endpoint, len(data.get("elements", []))),
+    )
+
+
+def fetch(query: str, transport: httpx.BaseTransport | None = None, *, conn=None,
+          on_attempt: Callable[[], None] | None = None, monotonic: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+    """Answer from the 7-day cache, else ask each endpoint in turn (skipping ones cooling down).
+    If every endpoint fails, serve a cached answer up to 30 days old, else raise Blocked."""
+    hit = cached(conn, query, CACHE_FRESH_DAYS)
+    if hit is not None:
+        return hit
+    last_error = "no endpoint available"
+    own = (os.environ.get("OVERPASS_URL") or "").strip()
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, transport=transport) as client:
+        for endpoint in endpoints():
+            until = _cooldown.get(endpoint, (0.0, 0.0))[0]
+            if until > monotonic():
+                last_error = f"{endpoint}: cooling down"
+                continue
+            if on_attempt:
+                on_attempt()  # keep the job lease alive across slow endpoints
+            timeout = OWN_TIMEOUT_S if endpoint == own else TIMEOUT_S + 30
             try:
-                resp = client.post(endpoint, data={"data": query})
+                resp = client.post(endpoint, data={"data": query}, timeout=httpx.Timeout(timeout, connect=5 if endpoint == own else 10))
             except httpx.TransportError as exc:  # timeout, connection refused, ...
                 last_error = f"{endpoint}: {type(exc).__name__}"
+                _cool(endpoint, None, monotonic())
                 continue
             if resp.status_code == 429:
+                _cool(endpoint, resp.headers.get("retry-after"), monotonic())
                 raise Blocked(f"overpass rate limit at {endpoint}")  # slow down; don't hop servers
             if resp.status_code >= 500:
                 last_error = f"{endpoint}: HTTP {resp.status_code}"
+                _cool(endpoint, resp.headers.get("retry-after"), monotonic())
                 continue
             resp.raise_for_status()
             data = resp.json()
@@ -117,6 +194,12 @@ def fetch(query: str, transport: httpx.BaseTransport | None = None) -> dict[str,
             # (timeout, out of memory, rate limited). That is a failure, not "no businesses".
             if re.search(r"runtime error|timed out|out of memory|rate_limited|too many", remark, re.I):
                 last_error = f"{endpoint}: {remark[:120]}"
+                _cool(endpoint, None, monotonic())
                 continue
+            _cooldown.pop(endpoint, None)
+            _store(conn, query, endpoint, data)
             return data
+    stale = cached(conn, query, CACHE_STALE_DAYS)
+    if stale is not None:
+        return stale
     raise Blocked(f"all Overpass endpoints unavailable ({last_error})")

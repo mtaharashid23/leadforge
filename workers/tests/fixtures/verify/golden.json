@@ -1,0 +1,281 @@
+{
+ "note": "DNS-mode ground truth: expected verdict from public DNS facts (MX / null MX / NXDOMAIN), syntax and lists. Not mailbox-level truth; that needs SMTP + known mailboxes (spec 23.4).",
+ "cases": [
+  {
+   "email": "info@google.com",
+   "origin": "published",
+   "business_domain": "google.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "contact@microsoft.com",
+   "origin": "published",
+   "business_domain": "microsoft.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "someone.dental@gmail.com",
+   "origin": "published",
+   "business_domain": "gmail.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "hello@github.com",
+   "origin": "published",
+   "business_domain": "github.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@bbc.co.uk",
+   "origin": "published",
+   "business_domain": "bbc.co.uk",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "support@apple.com",
+   "origin": "published",
+   "business_domain": "apple.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@python.org",
+   "origin": "published",
+   "business_domain": "python.org",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@wikimedia.org",
+   "origin": "published",
+   "business_domain": "wikimedia.org",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@mozilla.org",
+   "origin": "published",
+   "business_domain": "mozilla.org",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "contact@cloudflare.com",
+   "origin": "published",
+   "business_domain": "cloudflare.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@stripe.com",
+   "origin": "published",
+   "business_domain": "stripe.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@shopify.com",
+   "origin": "published",
+   "business_domain": "shopify.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@dawn.com",
+   "origin": "published",
+   "business_domain": "dawn.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@jang.com.pk",
+   "origin": "published",
+   "business_domain": "jang.com.pk",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@hbl.com",
+   "origin": "published",
+   "business_domain": "hbl.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@nust.edu.pk",
+   "origin": "published",
+   "business_domain": "nust.edu.pk",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@lums.edu.pk",
+   "origin": "published",
+   "business_domain": "lums.edu.pk",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "clinic@yahoo.com",
+   "origin": "published",
+   "business_domain": "yahoo.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "office@outlook.com",
+   "origin": "published",
+   "business_domain": "outlook.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@aku.edu",
+   "origin": "published",
+   "business_domain": "aku.edu",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@daraz.pk",
+   "origin": "published",
+   "business_domain": "daraz.pk",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "contact@zoho.com",
+   "origin": "published",
+   "business_domain": "zoho.com",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@ox.ac.uk",
+   "origin": "published",
+   "business_domain": "ox.ac.uk",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@harvard.edu",
+   "origin": "published",
+   "business_domain": "harvard.edu",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "info@who.int",
+   "origin": "published",
+   "business_domain": "who.int",
+   "expect": "likely_valid"
+  },
+  {
+   "email": "plainaddress",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "syntax"
+  },
+  {
+   "email": "two@@dawn.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "syntax"
+  },
+  {
+   "email": "space in@dawn.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "syntax"
+  },
+  {
+   "email": "info@dawn..com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "syntax"
+  },
+  {
+   "email": "@nouser.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "syntax"
+  },
+  {
+   "email": "info@lf-nonexistent-8f3k2q.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "nxdomain"
+  },
+  {
+   "email": "info@lf-nonexistent-x7p1.pk",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "nxdomain"
+  },
+  {
+   "email": "info@zz-no-such-domain-4410.co.uk",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "nxdomain"
+  },
+  {
+   "email": "info@clinic.invalid",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "nxdomain"
+  },
+  {
+   "email": "info@lf-gone-91z.net",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "nxdomain"
+  },
+  {
+   "email": "info@example.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "null MX (RFC 7505)"
+  },
+  {
+   "email": "info@example.org",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "null MX (RFC 7505)"
+  },
+  {
+   "email": "info@example.net",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "invalid",
+   "why": "null MX (RFC 7505)"
+  },
+  {
+   "email": "test@mailinator.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "risky",
+   "why": "disposable"
+  },
+  {
+   "email": "test@yopmail.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "risky",
+   "why": "disposable"
+  },
+  {
+   "email": "test@guerrillamail.com",
+   "origin": "published",
+   "business_domain": null,
+   "expect": "risky",
+   "why": "disposable"
+  },
+  {
+   "email": "info@hbl.com",
+   "origin": "guessed",
+   "business_domain": "hbl.com",
+   "expect": "risky",
+   "why": "guessed, unverified"
+  },
+  {
+   "email": "contact@dawn.com",
+   "origin": "guessed",
+   "business_domain": "dawn.com",
+   "expect": "risky",
+   "why": "guessed, unverified"
+  }
+ ]
+}

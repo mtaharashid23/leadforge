@@ -34,6 +34,36 @@ class LeadController extends Controller
         return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source']));
     }
 
+    /**
+     * Maps Full mode (spec §5.1): queue one polite place-page visit per selected Google lead. At most one
+     * request per lead per hour (idempotency key), so repeated clicks never multiply Google traffic.
+     */
+    public function fullDetails(Request $request): JsonResponse
+    {
+        $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['integer']]);
+        $workspaceId = $request->user()->currentWorkspaceId();
+        $leads = Business::inWorkspace($workspaceId)->whereIn('id', $data['ids'])
+            ->where('status', '<>', 'suppressed')->whereNotNull('google_place_id')
+            ->get(['id']);
+        $hour = now()->format('YmdH');
+        $queued = 0;
+        foreach ($leads as $lead) {
+            $searchId = DB::table('search_business')->where('business_id', $lead->id)->max('search_id');
+            $queued += DB::table('worker_jobs')->insertOrIgnore([
+                'workspace_id' => $workspaceId,
+                'search_id' => $searchId,
+                'type' => 'maps.place',
+                'payload' => json_encode(['search_id' => $searchId, 'business_id' => $lead->id]),
+                'priority' => 120,
+                'idempotency_key' => "place:{$lead->id}:{$hour}",
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return response()->json(['data' => ['queued' => $queued, 'skipped' => count($data['ids']) - $queued]], 202);
+    }
+
     public function update(Request $request, int $lead): LeadResource
     {
         $data = $request->validate(['status' => ['required', Rule::in(array_diff(Business::STATUSES, ['suppressed']))]]);

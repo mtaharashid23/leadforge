@@ -7,9 +7,12 @@ from typing import Any
 
 import psycopg
 
+from leadforge.resolve import normalize
 from leadforge.scoring.score import MODEL_VERSION, score
+from leadforge.verify import phone
 
-DISCOVERY_TYPES = ("search.orchestrate", "maps.cell", "osm.area")
+DISCOVERY_TYPES = ("search.orchestrate", "maps.cell", "osm.area", "fsq.area")
+ENRICH_TYPES = ("enrich.site", "enrich.verify")
 
 
 def load(conn: psycopg.Connection, search_id: int, workspace_id: int) -> dict[str, Any]:
@@ -26,9 +29,10 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
              count(*) AS total,
              count(*) FILTER (WHERE status IN ('done','dead','failed')) AS done,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(disc)s)) AS discovering,
-             count(*) FILTER (WHERE status IN ('queued','running') AND type = 'enrich.site') AS enriching
+             count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(enr)s)) AS enriching,
+             count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(post)s)) AS deduping
            FROM worker_jobs WHERE search_id = %(id)s""",
-        {"id": search_id, "disc": list(DISCOVERY_TYPES)},
+        {"id": search_id, "disc": list(DISCOVERY_TYPES), "enr": list(ENRICH_TYPES), "post": list(POST_STAGES)},
     ).fetchone()
     leads = conn.execute(
         """SELECT count(*) AS found,
@@ -39,10 +43,12 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
         (search_id,),
     ).fetchone()
     blocked = conn.execute("SELECT count(*) AS n FROM grid_cells WHERE search_id = %s AND status = 'blocked'", (search_id,)).fetchone()["n"]
-    stage = "discovering" if stats["discovering"] else "enriching" if stats["enriching"] else "done"
+    stage = ("discovering" if stats["discovering"] else "enriching" if stats["enriching"]
+             else "deduping" if stats["deduping"] else "done")
     message = {
         "discovering": f"Searching sources · {leads['found']} businesses so far",
         "enriching": f"Checking websites · {leads['enriched']}/{leads['found']}",
+        "deduping": f"Finishing up · merging duplicates and measuring coverage for {leads['found']} businesses",
         "done": f"{leads['found']} businesses · {leads['with_email']} with email",
     }[stage]
     if blocked:
@@ -52,32 +58,79 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
         "found": leads["found"], "enriched": leads["enriched"], "with_email": leads["with_email"], "blocked_cells": blocked,
     }
     conn.execute(
-        """UPDATE searches SET progress = %s, status = CASE WHEN status = 'queued' THEN 'running' ELSE status END,
+        """UPDATE searches SET progress = COALESCE(progress, '{}'::jsonb) || %s::jsonb, status = CASE WHEN status = 'queued' THEN 'running' ELSE status END,
                   started_at = COALESCE(started_at, now()), updated_at = now()
             WHERE id = %s AND type = 'leads' AND status IN ('queued', 'running')""",
         (json.dumps(progress), search_id),
     )
 
 
+# Steps that run once per search after discovery + enrichment have settled, in this order.
+POST_STAGES = ("resolve.fuzzy", "coverage.compute")
+PRIORITY_POST = 200
+
+
 def maybe_finish(conn: psycopg.Connection, search_id: int) -> bool:
-    """Mark a leads search done once no job for it is queued or running. Call after the job's own
-    completion is committed, so the last finisher always sees every other job settled."""
-    cur = conn.execute(
-        """UPDATE searches SET status = 'done', finished_at = now(), updated_at = now(),
-                  progress = progress || '{"stage": "done"}'::jsonb
-            WHERE id = %(id)s AND type = 'leads' AND status IN ('queued', 'running')
-              AND NOT EXISTS (SELECT 1 FROM worker_jobs WHERE search_id = %(id)s AND status IN ('queued', 'running'))""",
-        {"id": search_id},
-    )
-    return cur.rowcount == 1
+    """Once no job for a leads search is queued or running: start the next post-stage (dedupe, …)
+    that has not run yet, or mark the search done. Call after the job's own completion is
+    committed, so the last finisher always sees every other job settled."""
+    with conn.transaction():
+        s = conn.execute("SELECT id, workspace_id, status FROM searches WHERE id = %s AND type = 'leads' FOR UPDATE",
+                         (search_id,)).fetchone()
+        if s is None or s["status"] not in ("queued", "running"):
+            return False
+        if conn.execute("SELECT 1 FROM worker_jobs WHERE search_id = %s AND status IN ('queued', 'running') LIMIT 1",
+                        (search_id,)).fetchone():
+            return False
+        for stage in POST_STAGES:
+            if conn.execute("SELECT 1 FROM worker_jobs WHERE search_id = %s AND type = %s LIMIT 1", (search_id, stage)).fetchone() is None:
+                conn.execute(
+                    """INSERT INTO worker_jobs (workspace_id, search_id, type, payload, priority, idempotency_key, created_at, updated_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, now(), now()) ON CONFLICT (idempotency_key) DO NOTHING""",
+                    (s["workspace_id"], search_id, stage, json.dumps({"search_id": search_id}), PRIORITY_POST, f"{stage}:{search_id}"),
+                )
+                return False
+        conn.execute(
+            """UPDATE searches SET status = 'done', finished_at = now(), updated_at = now(),
+                      progress = progress || '{"stage": "done"}'::jsonb WHERE id = %s""",
+            (search_id,),
+        )
+        return True
 
 
-def rescore(conn: psycopg.Connection, business_id: int, keywords: list[str]) -> int:
+def phone_sources(conn: psycopg.Connection, business_id: int, e164: str, region: str | None) -> set[str]:
+    """Every independent source that published this exact number: source records + own website."""
+    found: set[str] = set()
+    for r in conn.execute(
+        """SELECT sr.source, sr.payload->>'phone_raw' AS raw FROM business_sources bs
+             JOIN source_records sr ON sr.id = bs.source_record_id WHERE bs.business_id = %s""", (business_id,)):
+        if r["raw"] and normalize.phone_e164(r["raw"], region) == e164:
+            found.add(r["source"])
+    row = conn.execute("SELECT seen_in FROM business_contacts WHERE business_id = %s AND kind = 'phone' AND value = %s",
+                       (business_id, e164)).fetchone()
+    if row:
+        found |= set(row["seen_in"] or [])
+    return found
+
+
+def rescore(conn: psycopg.Connection, business_id: int, keywords: list[str], region: str | None = None) -> int:
     biz = conn.execute("SELECT * FROM businesses WHERE id = %s", (business_id,)).fetchone()
-    contacts = conn.execute("SELECT kind, value FROM business_contacts WHERE business_id = %s", (business_id,)).fetchall()
-    total, parts = score(biz, contacts, keywords)
+    contacts = conn.execute("SELECT kind, value, verdict, origin FROM business_contacts WHERE business_id = %s", (business_id,)).fetchall()
+    phone_verdict = None
+    if biz["phone_e164"]:
+        wa = any(c["kind"] == "whatsapp" and c["value"] == biz["phone_e164"] for c in contacts)
+        phone_verdict = phone.verdict(biz["phone_e164"], phone_sources(conn, business_id, biz["phone_e164"], region),
+                                      whatsapp_published=wa)
+        conn.execute("""UPDATE business_contacts SET verdict = %s, verified_at = now()
+                         WHERE business_id = %s AND kind = 'phone' AND value = %s AND verdict IS DISTINCT FROM %s""",
+                     (phone_verdict, business_id, biz["phone_e164"], phone_verdict))
+    biz = {**biz, "phone_verdict": phone_verdict}
+    result = score(biz, contacts, keywords)
     conn.execute(
-        "UPDATE businesses SET score = %s, score_breakdown = %s, updated_at = now() WHERE id = %s",
-        (total, json.dumps({**parts, "model": MODEL_VERSION}), business_id),
+        """UPDATE businesses SET score = %s, score_breakdown = %s, score_confidence = %s, tier = %s, phone_verdict = %s,
+                  updated_at = now() WHERE id = %s""",
+        (result.total, json.dumps({"dims": result.parts, "reasons": result.reasons, "measured": result.measured,
+                     "provisional": result.provisional, "model": MODEL_VERSION}),
+         result.confidence, result.tier, phone_verdict, business_id),
     )
-    return total
+    return result.total

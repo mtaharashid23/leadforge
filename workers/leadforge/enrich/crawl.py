@@ -28,11 +28,23 @@ _lock = threading.Lock()
 
 
 @dataclass
+class HomePage:
+    """What the audit + tech detector need from the homepage response (kept in memory only)."""
+
+    html: str
+    headers: dict[str, str]
+    cookies: set[str]
+    ttfb_ms: int
+    page_bytes: int
+
+
+@dataclass
 class CrawlResult:
     pages: list[str] = field(default_factory=list)
     extracted: Extracted = field(default_factory=Extracted)
     status: Status = "unreachable"
     final_url: str | None = None
+    home: HomePage | None = None
 
 
 class _Fail(Exception):
@@ -86,8 +98,11 @@ def crawl_site(
         headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"},
     ) as client:
 
+        meta: dict = {}
+
         def fetch(target: str, *, html_only: bool, check_robots: bool) -> tuple[str, str, int]:
-            """Return (final_url, body, status_code); every hop is validated. Raises _Fail."""
+            """Return (final_url, body, status_code); every hop is validated. Raises _Fail.
+            The last response's headers, cookies, time-to-headers and size land in `meta`."""
             current = target
             for _ in range(MAX_HOPS + 1):
                 sp = urlsplit(current)
@@ -98,8 +113,10 @@ def crawl_site(
                 if check_robots and not robots.allowed(current, robots_fetcher):
                     raise _Fail("robots_disallowed")
                 _throttle(sp.hostname, min_interval, sleep, monotonic)
+                started = time.monotonic()
                 try:
                     with client.stream("GET", current) as resp:
+                        ttfb_ms = int((time.monotonic() - started) * 1000)
                         if not _peer_is_public(resp):
                             raise _Fail("unreachable")  # DNS changed between our check and the connect
                         code = resp.status_code
@@ -120,6 +137,9 @@ def crawl_site(
                             raise _Fail("not_html")
                         raw = _read_capped(resp)
                         enc = resp.encoding or "utf-8"
+                        meta.update(headers={k.lower(): v for k, v in resp.headers.items()},
+                                    cookies={c.split("=", 1)[0].strip() for c in resp.headers.get_list("set-cookie")},
+                                    ttfb_ms=ttfb_ms, page_bytes=len(raw))
                 except _Fail:
                     raise
                 except (httpx.HTTPError, ValueError):
@@ -141,6 +161,8 @@ def crawl_site(
         result.status = "ok"
         result.final_url = final
         result.pages.append(final)
+        result.home = HomePage(html=body, headers=meta.get("headers", {}), cookies=meta.get("cookies", set()),
+                               ttfb_ms=meta.get("ttfb_ms", 0), page_bytes=meta.get("page_bytes", len(body)))
         first = extract(body, final, region)
         result.extracted.merge(first)
 

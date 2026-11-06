@@ -46,11 +46,12 @@ trait CreatesLeads
 
         DB::table('search_business')->insert(['search_id' => $search->id, 'business_id' => $b->id]);
 
-        foreach ($contacts as [$kind, $value]) {
-            (new BusinessContact)->forceFill([
+        foreach ($contacts as $c) {
+            [$kind, $value] = $c;
+            (new BusinessContact)->forceFill(array_merge([
                 'business_id' => $b->id, 'kind' => $kind, 'value' => $value,
                 'source' => 'website', 'checked_at' => now(),
-            ])->save();
+            ], $c[2] ?? []))->save();
         }
 
         return $b->refresh();

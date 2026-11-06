@@ -1,4 +1,5 @@
-"""Tests run against leadforge_test, migrated by Laravel (`php artisan migrate --env=testing`)."""
+"""Tests run against leadforge_test (never the dev DB). Migrate it with `php artisan migrate --env=testing`
+(`.env.testing` points only at leadforge_test). Never run migrate:fresh without checking the target DB."""
 
 import json
 import os
@@ -14,10 +15,23 @@ def connect() -> psycopg.Connection:
     return psycopg.connect(DSN, autocommit=True, row_factory=dict_row)
 
 
+@pytest.fixture(autouse=True)
+def _isolated_overpass(monkeypatch):
+    """Tests talk to mocked endpoints only: no own-server URL from the container env, no cooldowns
+    left over from another test."""
+    from leadforge.connectors.osm import overpass
+
+    monkeypatch.delenv("OVERPASS_URL", raising=False)
+    monkeypatch.delenv("OVERPASS_PUBLIC", raising=False)
+    overpass.reset_cooldowns()
+    yield
+    overpass.reset_cooldowns()
+
+
 @pytest.fixture
 def conn():
     c = connect()
-    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records RESTART IDENTITY CASCADE")
+    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records, domain_email_profiles, overpass_cache RESTART IDENTITY CASCADE")
     yield c
     c.close()
 

@@ -1,6 +1,8 @@
 <script setup>
 import { PhBroadcast, PhCheckCircle, PhCompass, PhEnvelopeSimple, PhGlobe, PhMapPin, PhWarningCircle } from '@phosphor-icons/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import DuplicatesPanel from './DuplicatesPanel.vue';
+import LeadsMap from './LeadsMap.vue';
 import LeadsPanel from './LeadsPanel.vue';
 import StatusTag from './StatusTag.vue';
 
@@ -10,7 +12,8 @@ const props = defineProps({
 });
 
 const p = computed(() => props.search.progress ?? {});
-const stage = computed(() => (props.search.status === 'done' ? 'done' : p.value.stage ?? 'discovering'));
+// The short dedupe step at the end shows as the last part of "Checking websites".
+const stage = computed(() => (props.search.status === 'done' ? 'done' : p.value.stage === 'deduping' ? 'enriching' : p.value.stage ?? 'discovering'));
 const STAGES = [
     { id: 'discovering', label: 'Finding businesses', icon: PhCompass },
     { id: 'enriching', label: 'Checking websites', icon: PhGlobe },
@@ -19,7 +22,10 @@ const STAGES = [
 const stageIndex = computed(() => STAGES.findIndex((s) => s.id === stage.value));
 const pct = computed(() => (p.value.total ? Math.round((p.value.done / p.value.total) * 100) : 0));
 // Reload the leads list when the found/enriched counts move (cheap: one request per change).
-const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0}-${props.search.status}`);
+const merged = ref(0); // bumped when a merge/undo finishes so the leads list reloads
+const openRequest = ref(null);
+const mapKey = computed(() => `${props.search.status}-${p.value.coverage?.found ?? ''}-${merged.value}-${Math.floor((p.value.found ?? 0) / 25)}`);
+const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0}-${props.search.status}-${merged.value}`);
 </script>
 
 <template>
@@ -56,7 +62,7 @@ const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0
                     <div><p class="tabular flex items-center gap-1.5 font-mono text-3xl font-medium tracking-tight text-primary-600 dark:text-primary-400">{{ p.with_email ?? 0 }}</p><p class="flex items-center gap-1 text-xs text-surface-500"><PhEnvelopeSimple :size="12" weight="light" /> with email</p></div>
                 </div>
 
-                <p v-if="p.message" class="mt-5 text-sm text-surface-500" aria-live="polite">{{ p.message }}</p>
+                <p v-if="p.message" class="mt-5 text-sm text-surface-500" aria-live="polite">{{ p.message }}<span v-if="search.status === 'done' && p.dedupe?.auto_merged"> · {{ p.dedupe.auto_merged }} duplicate{{ p.dedupe.auto_merged === 1 ? '' : 's' }} merged</span></p>
                 <p v-if="p.blocked_cells" class="mt-3 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700 dark:text-amber-300">
                     <PhWarningCircle :size="17" weight="light" class="mt-px shrink-0" /> Google asked us to slow down in {{ p.blocked_cells }} area(s). LeadForge waits 15 minutes and continues at a gentler pace; it never tries to get around a block.
                 </p>
@@ -65,6 +71,8 @@ const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0
             </div>
         </div>
 
-        <LeadsPanel :search-id="search.id" :refresh-key="refreshKey" />
+        <LeadsMap :search-id="search.id" :refresh-key="mapKey" @open="(id) => (openRequest = { id, at: Date.now() })" />
+        <DuplicatesPanel v-if="search.status === 'done'" :search-id="search.id" :refresh-key="search.status" @changed="merged++" />
+        <LeadsPanel :search-id="search.id" :refresh-key="refreshKey" :open-request="openRequest" />
     </div>
 </template>

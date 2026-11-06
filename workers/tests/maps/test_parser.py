@@ -210,3 +210,19 @@ def test_legacy_wrapped_body():
     d = load_json("search_embroidery_dallas.json.gz")
     wrapped = json.dumps({"c": 0, "d": dump(d)}) + '/*""*/'
     assert len(parse_search_response(wrapped)) == 20
+
+
+def test_place_preview_fixture_parses_details_without_review_count():
+    """Real /maps/preview/place capture (2026-11): same layout as a listing, at d[6]."""
+    import gzip
+    from pathlib import Path
+
+    from leadforge.connectors.maps.engine import _place_array
+    from leadforge.connectors.maps.parser import decode_body, parse_place
+
+    body = gzip.open(Path(__file__).parent.parent / "fixtures" / "maps" / "place_preview.json.gz", "rt", encoding="utf-8").read()
+    rec = parse_place(_place_array(decode_body(body)))
+    assert rec is not None and rec.name == "Altamash Dental Clinic"
+    assert rec.rating == 4.2 and rec.phone_raw and rec.website and rec.extra["hours"]
+    assert rec.review_count is None  # Google's limited view hides it; we never dig it out
+    assert _place_array(None) is None and _place_array([1, 2]) is None

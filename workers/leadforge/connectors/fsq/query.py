@@ -1,0 +1,77 @@
+"""Query a local Foursquare OS Places country extract (parquet) for one search area."""
+
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+from leadforge.common.models import SourceRecord
+
+ATTRIBUTION = "Foursquare OS Places (Apache-2.0)"
+DATA_DIR = Path(os.environ.get("FSQ_DATA_DIR", Path(__file__).resolve().parents[3] / "data" / "fsq"))
+COLUMNS = ("fsq_place_id", "name", "latitude", "longitude", "address", "locality", "region", "postcode", "country",
+           "tel", "website", "email", "fsq_category_labels", "date_closed")
+
+
+def extract_path(country: str) -> Path:
+    return DATA_DIR / f"{country.upper()}.parquet"
+
+
+def available(country: str | None) -> bool:
+    return bool(country) and extract_path(country).is_file()
+
+
+def _labels(value) -> list[str]:
+    """Category labels look like "Dining and Drinking > Restaurant > Pizzeria"; keep the most specific part."""
+    out: list[str] = []
+    for label in value or []:
+        leaf = str(label).split(">")[-1].strip()
+        if leaf and leaf not in out:
+            out.append(leaf)
+    return out
+
+
+def search(country: str, lat: float, lng: float, radius_m: float, keywords: list[str], path: Path | None = None) -> list[SourceRecord]:
+    """Open places inside the circle whose name or category matches any keyword."""
+    import duckdb  # imported lazily so the rest of the worker does not need it loaded
+
+    path = path or extract_path(country)
+    d_lat = radius_m / 111_320
+    d_lng = radius_m / (111_320 * max(0.01, math.cos(math.radians(lat))))
+    words = [k.strip().lower() for k in keywords if k and k.strip()]
+    if not words:
+        return []
+    match = " OR ".join(["lower(name) LIKE ?", "lower(array_to_string(fsq_category_labels, ' ')) LIKE ?"] * len(words))
+    params: list = [str(path), lat - d_lat, lat + d_lat, lng - d_lng, lng + d_lng]
+    for w in words:
+        params += [f"%{w}%", f"%{w}%"]
+    con = duckdb.connect(database=":memory:")
+    try:
+        rows = con.execute(
+            f"""SELECT {', '.join(COLUMNS)} FROM read_parquet(?)
+                 WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
+                   AND date_closed IS NULL AND name IS NOT NULL AND ({match})""",
+            params,
+        ).fetchall()
+    finally:
+        con.close()
+
+    records: list[SourceRecord] = []
+    for r in rows:
+        row = dict(zip(COLUMNS, r))
+        if _haversine_m(lat, lng, row["latitude"], row["longitude"]) > radius_m:
+            continue
+        address = ", ".join(p for p in (row["address"], row["locality"], row["region"], row["postcode"]) if p) or None
+        records.append(SourceRecord(
+            source="fsq", source_id=row["fsq_place_id"], name=row["name"].strip(), categories=_labels(row["fsq_category_labels"]),
+            address=address, lat=row["latitude"], lng=row["longitude"], phone_raw=row["tel"], website=row["website"],
+            email=row["email"], extra={"attribution": ATTRIBUTION}, raw=None,
+        ))
+    return records
+
+
+def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lng2 - lng1) / 2) ** 2
+    return 2 * 6_371_000 * math.asin(math.sqrt(a))

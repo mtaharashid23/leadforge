@@ -9,6 +9,7 @@ import { useToast } from 'primevue/usetoast';
 import { computed, ref, watch } from 'vue';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
+import VerdictBadge from './VerdictBadge.vue';
 
 const props = defineProps({ leadId: { type: Number, default: null } });
 const emit = defineEmits(['close', 'changed', 'removed']);
@@ -43,7 +44,63 @@ watch(() => props.leadId, async (id) => {
 
 const byKind = (kind) => (lead.value?.contacts ?? []).filter((c) => c.kind === kind);
 const socialIcon = { facebook: PhFacebookLogo, instagram: PhInstagramLogo, linkedin: PhLinkedinLogo };
-const sourceLabel = { google_maps: 'Google Maps', osm: 'OpenStreetMap', website: 'Website' };
+const sourceLabel = { google_maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare', website: 'Website', guess: 'Guessed', verifier: 'Verifier' };
+const seenIn = (c) => (c.seen_in?.length ? c.seen_in : [c.source]).map((s) => sourceLabel[s] ?? s).join(' + ');
+
+const DIMS = [
+    { key: 'fit', label: 'Fit' }, { key: 'need', label: 'Need' }, { key: 'timing', label: 'Timing' },
+    { key: 'reach', label: 'Reach' }, { key: 'size', label: 'Size' },
+];
+const TIER = { strong: 'Strong lead', promising: 'Promising', plausible: 'Plausible', low: 'Low fit' };
+// Reasons from the scorer may list audit issue codes ("no_viewport, slow"); show them in words.
+const readable = (text) => text.split(', ').map((part) => ISSUE[part] ?? part).join(', ');
+const dims = computed(() => DIMS.map((d) => ({
+    ...d,
+    value: lead.value?.score_breakdown?.dims?.[d.key] ?? null,
+    reason: readable(lead.value?.score_breakdown?.reasons?.[d.key] ?? ''),
+})));
+const provisional = computed(() => lead.value?.score_breakdown?.provisional === true);
+
+const ISSUE = {
+    no_https: 'No HTTPS', ssl_invalid: 'SSL certificate invalid', ssl_expiring: 'SSL expires soon', no_viewport: 'Not mobile-friendly',
+    stale_copyright: 'Looks outdated', slow: 'Slow to load', no_title: 'Missing page title', no_meta_description: 'No search description',
+    no_analytics: 'No analytics or ad pixel',
+};
+const audit = computed(() => lead.value?.site_audit ?? null);
+const techGroups = computed(() => {
+    const groups = {};
+    for (const t of lead.value?.tech ?? []) (groups[t.category] ??= []).push(t);
+    return Object.entries(groups);
+});
+// Opening hours rows from the place page: [day, n, date, [[text, ...]], ...].
+const hours = computed(() => (lead.value?.hours ?? []).map((r) => ({ day: r?.[0], text: (r?.[3] ?? []).map((x) => x?.[0]).filter(Boolean).join(', ') || 'Closed' })).filter((r) => r.day));
+
+// Maps Full mode: queue one polite visit of this lead's Google place page, then poll until it lands.
+const fetchingFull = ref(false);
+async function getFullDetails() {
+    const id = lead.value.id;
+    const before = lead.value.full_details_at;
+    fetchingFull.value = true;
+    try {
+        await http.post('/leads/full-details', { ids: [id] });
+        for (let i = 0; i < 40 && props.leadId === id; i++) {
+            await new Promise((r) => setTimeout(r, 3000));
+            const { data } = await http.get(`/leads/${id}`);
+            if (data.data.full_details_at && data.data.full_details_at !== before) {
+                if (props.leadId === id) lead.value = data.data;
+                toast.add({ severity: 'success', summary: 'Google details updated', life: 2500 });
+                return;
+            }
+        }
+        if (props.leadId === id) toast.add({ severity: 'info', summary: 'Still queued', detail: 'Google lookups run slowly on purpose. Check back in a minute.', life: 4000 });
+    } catch (e) {
+        toast.add({ severity: 'error', summary: 'Could not request details', detail: e.response?.status === 403 ? 'Your role cannot do this.' : 'Try again.', life: 4000 });
+    } finally {
+        fetchingFull.value = false;
+    }
+}
+
+const TECH_CAT = { cms: 'CMS', builder: 'Site builder', ecommerce: 'Shop', analytics: 'Analytics', ads: 'Ads', chat: 'Chat', booking: 'Booking', server: 'Server', framework: 'Framework' };
 const provenance = computed(() => Object.entries(lead.value?.provenance ?? {}).filter(([k]) => ['name', 'phone_e164', 'email', 'website', 'address', 'rating'].includes(k)));
 const fieldLabel = { name: 'Name', phone_e164: 'Phone', email: 'Email', website: 'Website', address: 'Address', rating: 'Rating' };
 const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -91,7 +148,7 @@ async function run(action) {
     <Drawer v-model:visible="visible" position="right" :show-close-icon="false" class="!w-full sm:!w-[30rem]" :pt="{ root: { class: '!border-0' } }">
         <template #container="{ closeCallback }">
             <div class="flex h-full flex-col overflow-y-auto">
-                <div class="sticky top-0 z-10 flex items-start justify-between gap-3 bg-inherit p-6 pb-4">
+                <div class="sticky top-0 z-10 flex items-start justify-between gap-3 p-6 pb-4" style="background: var(--p-drawer-background)">
                     <div v-if="lead" class="min-w-0">
                         <p class="text-xs text-surface-500">{{ lead.category || 'Business' }}</p>
                         <h2 class="mt-1 text-xl font-semibold leading-tight tracking-tight">{{ lead.name }}</h2>
@@ -108,17 +165,31 @@ async function run(action) {
 
                 <div v-else class="flex-1 space-y-6 px-6 pb-6">
                     <!-- Score + status -->
-                    <div class="flex items-center gap-4">
-                        <div class="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-2xl bg-primary-500/12 text-primary-700 dark:text-primary-300">
-                            <span class="tabular font-mono text-2xl font-medium leading-none">{{ lead.score }}</span>
-                            <span class="mt-1 text-[10px] uppercase tracking-wider">score</span>
-                        </div>
-                        <div class="grid flex-1 grid-cols-4 gap-1.5 text-center text-[11px] text-surface-500">
-                            <div v-for="(v, k) in { Reach: lead.score_breakdown?.reach, Site: lead.score_breakdown?.website, Proof: lead.score_breakdown?.evidence, Fit: lead.score_breakdown?.fit }" :key="k" class="rounded-lg bg-black/[0.03] py-1.5 dark:bg-white/[0.04]">
-                                <div class="tabular font-mono text-sm text-surface-800 dark:text-surface-100">{{ v ?? 0 }}</div>
-                                {{ k }}
+                    <div class="space-y-3">
+                        <div class="flex items-center gap-4">
+                            <div class="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-2xl bg-primary-500/12 text-primary-700 dark:text-primary-300">
+                                <span class="tabular font-mono text-2xl font-medium leading-none">{{ lead.score }}</span>
+                                <span class="mt-1 text-[10px] uppercase tracking-wider">score</span>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-sm font-medium">{{ TIER[lead.tier] ?? 'Not scored yet' }}</p>
+                                <p class="mt-0.5 text-xs text-surface-500">
+                                    <template v-if="provisional">Provisional: only {{ Math.round((lead.score_confidence ?? 0) * 100) }}% of signals measured so far</template>
+                                    <template v-else-if="lead.score_confidence !== null">Based on {{ Math.round(lead.score_confidence * 100) }}% of signals</template>
+                                </p>
                             </div>
                         </div>
+                        <ul class="space-y-1.5" aria-label="Score breakdown">
+                            <li v-for="d in dims" :key="d.key" class="grid grid-cols-[4.5rem_1fr] items-center gap-3 text-[13px]">
+                                <span class="text-surface-500">{{ d.label }}</span>
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <div class="flex shrink-0 gap-0.5" :aria-label="d.value === null ? 'not measured' : `${d.value} of 5`">
+                                        <span v-for="i in 5" :key="i" class="h-1.5 w-3.5 rounded-full" :class="d.value !== null && i <= d.value ? 'bg-primary-500 dark:bg-primary-400' : 'bg-black/[0.07] dark:bg-white/[0.08]'" />
+                                    </div>
+                                    <span class="truncate text-xs" :class="d.value === null ? 'italic text-surface-400' : 'text-surface-600 dark:text-surface-300'" :title="d.reason">{{ d.value === null ? 'not measured' : d.reason }}</span>
+                                </div>
+                            </li>
+                        </ul>
                     </div>
 
                     <div class="flex items-center justify-between gap-3">
@@ -134,8 +205,14 @@ async function run(action) {
                             <li v-for="c in [...byKind('email'), ...byKind('phone'), ...byKind('whatsapp')]" :key="c.kind + c.value" class="flex items-center gap-3 px-4 py-3">
                                 <component :is="{ email: PhEnvelopeSimple, phone: PhPhone, whatsapp: PhWhatsappLogo }[c.kind]" :size="18" weight="light" class="shrink-0 text-surface-400" />
                                 <div class="min-w-0 flex-1">
-                                    <a :href="c.kind === 'email' ? `mailto:${c.value}` : c.kind === 'whatsapp' ? `https://wa.me/${c.value.replace('+', '')}` : `tel:${c.value}`" class="block truncate text-sm hover:text-primary-600 dark:hover:text-primary-300" :target="c.kind === 'whatsapp' ? '_blank' : undefined" rel="noopener">{{ c.value }}</a>
-                                    <p class="text-[11px] text-surface-500">{{ sourceLabel[c.source] ?? c.source }} · {{ date(c.checked_at) }}</p>
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <a :href="c.kind === 'email' ? `mailto:${c.value}` : c.kind === 'whatsapp' ? `https://wa.me/${c.value.replace('+', '')}` : `tel:${c.value}`" class="truncate text-sm hover:text-primary-600 dark:hover:text-primary-300" :class="c.verdict === 'invalid' && 'text-surface-400 line-through'" :target="c.kind === 'whatsapp' ? '_blank' : undefined" rel="noopener">{{ c.value }}</a>
+                                        <VerdictBadge :verdict="c.verdict" compact />
+                                    </div>
+                                    <p class="text-[11px] text-surface-500">
+                                        <template v-if="c.origin === 'guessed'">Guessed role address, not published by the business</template>
+                                        <template v-else>{{ seenIn(c) }} · {{ date(c.checked_at) }}</template>
+                                    </p>
                                 </div>
                                 <button type="button" class="ghost-btn h-8 w-8 justify-center px-0" :aria-label="`Copy ${c.value}`" @click="copy(c.value)">
                                     <component :is="copied === c.value ? PhCheck : PhCopy" :size="15" weight="light" />
@@ -145,6 +222,20 @@ async function run(action) {
                                 {{ lead.enrich_status === 'pending' ? 'Still checking the website for contacts…' : 'No public contact found yet.' }}
                             </li>
                         </ul>
+                    </div>
+
+                    <!-- Opening hours + Full mode -->
+                    <div v-if="hours.length || (lead.has_google_listing && auth.can('searches.run'))" class="space-y-2">
+                        <div class="flex items-center justify-between gap-3">
+                            <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">Opening hours</h3>
+                            <button v-if="lead.has_google_listing && auth.can('searches.run')" type="button" class="ghost-btn !h-8 text-xs" :disabled="fetchingFull" @click="getFullDetails">
+                                <PhGoogleLogo :size="14" weight="light" /> {{ fetchingFull ? 'Fetching…' : lead.full_details_at ? 'Refresh from Google' : 'Get full Google details' }}
+                            </button>
+                        </div>
+                        <ul v-if="hours.length" class="space-y-1 text-[13px]">
+                            <li v-for="h in hours" :key="h.day" class="flex justify-between gap-3"><span class="text-surface-500">{{ h.day }}</span><span>{{ h.text }}</span></li>
+                        </ul>
+                        <p v-else class="text-xs text-surface-500">Not fetched yet. One slow, polite visit to the Google listing fills in hours and any missing phone or website.</p>
                     </div>
 
                     <!-- Links -->
@@ -163,6 +254,28 @@ async function run(action) {
                         <div><dt class="text-xs text-surface-500">Rating</dt><dd class="flex items-center gap-1"><PhStar v-if="lead.rating" :size="14" weight="fill" class="text-amber-400" /> {{ lead.rating ?? '—' }} <span v-if="lead.review_count" class="text-surface-500">({{ lead.review_count }})</span></dd></div>
                         <div><dt class="text-xs text-surface-500">Website check</dt><dd class="capitalize">{{ lead.enrich_status }}<span v-if="lead.enrich_note && lead.enrich_note !== 'ok'" class="text-surface-500"> · {{ lead.enrich_note.replace('_', ' ') }}</span></dd></div>
                     </dl>
+
+                    <!-- Website health -->
+                    <div v-if="audit" class="space-y-2">
+                        <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">Website health</h3>
+                        <div class="rounded-2xl p-4 ring-1 ring-black/5 dark:ring-white/[0.07]">
+                            <p v-if="!audit.issues?.length" class="text-sm">No problems found on the homepage.</p>
+                            <ul v-else class="flex flex-wrap gap-1.5" aria-label="Website issues">
+                                <li v-for="i in audit.issues" :key="i" class="rounded-full bg-amber-500/12 px-2.5 py-1 text-xs text-amber-800 dark:text-amber-300">{{ ISSUE[i] ?? i }}</li>
+                            </ul>
+                            <dl class="mt-3 grid grid-cols-3 gap-2 text-center text-[11px] text-surface-500">
+                                <div class="flex flex-col-reverse rounded-lg bg-black/[0.03] py-1.5 dark:bg-white/[0.04]"><dt>Response</dt><dd class="tabular font-mono text-sm text-surface-800 dark:text-surface-100">{{ audit.ttfb_ms ?? '—' }}<span v-if="audit.ttfb_ms !== null" class="text-[10px]"> ms</span></dd></div>
+                                <div class="flex flex-col-reverse rounded-lg bg-black/[0.03] py-1.5 dark:bg-white/[0.04]"><dt>Page size</dt><dd class="tabular font-mono text-sm text-surface-800 dark:text-surface-100">{{ audit.page_kb ?? '—' }}<span class="text-[10px]"> KB</span></dd></div>
+                                <div class="flex flex-col-reverse rounded-lg bg-black/[0.03] py-1.5 dark:bg-white/[0.04]"><dt>SSL days left</dt><dd class="tabular font-mono text-sm text-surface-800 dark:text-surface-100">{{ audit.ssl_days_left ?? (audit.https ? '—' : 'none') }}</dd></div>
+                            </dl>
+                        </div>
+                        <div v-if="techGroups.length" class="flex flex-wrap gap-1.5 pt-1" aria-label="Detected technology">
+                            <span v-for="[cat, items] in techGroups" :key="cat" class="inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-1 text-xs dark:bg-white/[0.06]">
+                                <span class="text-surface-500">{{ TECH_CAT[cat] ?? cat }}</span>
+                                <span>{{ items.map((t) => t.name + (t.version ? ' ' + t.version : '')).join(', ') }}</span>
+                            </span>
+                        </div>
+                    </div>
 
                     <!-- Provenance -->
                     <div v-if="provenance.length" class="space-y-2">

@@ -22,7 +22,9 @@ def osm_area(ctx: Ctx, job: Job) -> None:
     query = overpass.build_query(p["keywords"], tags.tags_for(keywords), pl.get("lat", p["lat"]), pl.get("lng", p["lng"]),
                                  pl.get("radius_m", int(p["radius_km"] * 1000)))
 
-    data = overpass.fetch(query)  # Blocked/HTTP errors raise -> retried with backoff by the runner
+    # Cached answers first; own server, then public mirrors. Blocked/HTTP errors raise -> retried with
+    # backoff by the runner. The heartbeat between endpoints keeps the lease while mirrors are slow.
+    data = overpass.fetch(query, conn=conn, on_attempt=ctx.heartbeat)
     ctx.heartbeat()
 
     for rec in overpass.parse(data):

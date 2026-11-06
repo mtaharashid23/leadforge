@@ -83,7 +83,10 @@ def maps_cell(ctx: Ctx, job: Job) -> None:
         kept += 1
 
     inside_cell = sum(1 for r in result.records if r.lat is not None and grid.contains(cell, r.lat, r.lng))
-    children = grid.split(cell) if (result.capped and inside_cell >= SPLIT_MIN_INSIDE) else []
+    # Split a capped cell when its results really fill it. Top-level cells always get one zoom-in when
+    # capped: for some queries ("bank") Google ranks results from a wide area, so few land inside the
+    # first, large viewport even though the cell is dense (seen in the Phase 2 coverage report).
+    children = grid.split(cell) if (result.capped and (inside_cell >= SPLIT_MIN_INSIDE or cell.depth == 0)) else []
     for child in children:
         if grid.haversine_km(child.lat, child.lng, p["lat"], p["lng"]) <= p["radius_km"] + child.size_m / 1000:
             enqueue_cell(conn, job.workspace_id, search["id"], pl["query"], child, parent_id=pl["cell_id"])

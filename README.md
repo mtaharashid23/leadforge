@@ -17,7 +17,7 @@ merges duplicates into one record per business, checks the contacts and ranks wh
 ![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20PostGIS-336791?style=flat-square&logo=postgresql&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-installable-d9622c?style=flat-square&logo=pwa&logoColor=white)
-![Status](https://img.shields.io/badge/status-Phase%201%20complete-17171b?style=flat-square)
+![Status](https://img.shields.io/badge/status-Phase%202%20complete-17171b?style=flat-square)
 
 <br />
 
@@ -77,10 +77,14 @@ Lead tools rent you someone else's database, charge per contact, and still miss 
 | Website crawler: emails (incl. obfuscated / Cloudflare-protected), phones, WhatsApp links, socials, JSON-LD; robots.txt + SSRF guard | **Shipped** |
 | Exact-key dedupe (Google id → OSM id → domain → E.164 phone) with field-level provenance | **Shipped** |
 | Search wizard (map area picker), live stage progress, leads table + drawer, CSV/XLSX export, do-not-contact list | **Shipped** |
-| Foursquare Open Places base layer | Phase 2 |
-| Own SMTP email verifier, email discovery, tech-stack detection, site audit | Phase 2 |
-| Fuzzy entity resolution (name + PostGIS distance) with review queue | Phase 2 |
-| Coverage report per grid cell | Phase 2 |
+| Own email verifier (DNS mode by default, SMTP probe behind a flag), phone verification, role-email discovery | **Shipped** |
+| Tech-stack detection and website audit (HTTPS/SSL, mobile, speed, staleness, analytics) | **Shipped** |
+| Score v1: fit · need · timing · reach · size, renormalised, with tier and confidence | **Shipped** |
+| Fuzzy dedupe (name + PostGIS distance) with auto-merge, review queue and exact undo | **Shipped** |
+| Coverage per grid cell (capture–recapture band) on a leads map | **Shipped** |
+| Own Overpass server for OpenStreetMap (cache, cooldowns, public mirrors as fallback) | **Shipped** |
+| Foursquare OS Places connector (local country extract, needs a free Hugging Face token) | **Shipped** |
+| Google Maps Full mode per lead (opening hours, missing phone/website) | **Shipped** |
 | Niche profiles, AI query expansion, scoring with feedback learning | Phase 3 |
 | Exports: CSV/XLSX, Google Sheets, webhooks, HubSpot, Pipedrive, Instantly | Phase 3 |
 | Intent signals: Meta Ad Library, hiring posts, Common Crawl, review mining | Phase 4 |
@@ -111,7 +115,7 @@ The full design — sources, Maps engine, enrichment DAG, verifier, dedupe, scor
 | App & API | Laravel 13 · PHP 8.3 · Sanctum SPA auth |
 | Frontend | Vue 3 · Vite 8 · PrimeVue 5 (styled, custom "Forge" preset) · Tailwind CSS 4 · Pinia · Phosphor icons · Geist & Geist Mono |
 | PWA | vite-plugin-pwa (injectManifest) · Workbox — app shell precached, `/api` never cached |
-| Workers | Python 3.12 · psycopg 3 · (Phase 1: Playwright, httpx) |
+| Workers | Python 3.12 · psycopg 3 · Playwright · httpx · dnspython · email-validator · DuckDB |
 | Data | PostgreSQL 17 · PostGIS 3.5 · pg_trgm · Redis 7 |
 | Infra | Docker Compose · GitHub Actions CI |
 
@@ -156,7 +160,13 @@ Seeded for local development only; override with `SEED_ADMIN_PASSWORD`. The seed
 | `VITE_PRIMEUI_LICENSE` | PrimeVue 5 license key (bundled into the frontend build; keep `.env` out of git) |
 | `SEED_ADMIN_PASSWORD` | Password for the seeded dev accounts |
 
-Worker (Docker): `DATABASE_URL`, `LEASE_SECONDS` (default 60), `WORKER_ID` (defaults to hostname + PID).
+Worker (Docker): `DATABASE_URL`, `LEASE_SECONDS` (default 180), `WORKER_ID` (defaults to hostname + PID), `VERIFIER_MODE` (`dns` default; `smtp` probes mail servers, needs outbound port 25 plus `SMTP_HELO` / `SMTP_MAIL_FROM`), `DNS_SERVERS` (resolvers the email verifier queries; default `1.1.1.1,8.8.8.8,9.9.9.9`, or `system`).
+
+Own OpenStreetMap server (free, replaces the overloaded public Overpass): `docker compose --profile osm up -d overpass`. The first start downloads the Pakistan extract from Geofabrik and builds the database (about 20 minutes); other regions via `OVERPASS_EXTRACT_URL` / `OVERPASS_DIFF_URL`. Once, after the first start: `docker compose exec -u root overpass chmod 755 /db` (the image creates it as 0700, which blocks queries). Workers use it automatically (`OVERPASS_URL`), with public mirrors as fallback.
+
+Foursquare OS Places (optional, free): accept the dataset terms on Hugging Face, create a read token, then `docker compose --profile worker run --rm -e HF_TOKEN=... worker python scripts/fsq_extract.py PK`. The extract lands in `workers/data/fsq/` (git-ignored) and the Foursquare source works offline from then on.
+
+Test database: `php artisan migrate --env=testing` (`.env.testing` points only at `leadforge_test`). Never run `migrate:fresh` without checking which database it targets.
 </details>
 
 <details>
@@ -198,9 +208,9 @@ docker/              Postgres init (PostGIS, pg_trgm, test DB)
 |---|---|---|
 | **0 — Foundations** ✓ | Auth, RBAC, tenancy, Postgres queue, Python runner, live progress, Forge UI, PWA, CI | UI job → worker → live progress → done |
 | **1 — Maps + OSM + crawl** ✓ | Own Maps engine, OSM connector, site crawler, exact dedupe, leads table, CSV export, suppression | ≥ 500 deduped leads for one niche × city, ≥ 95% field accuracy |
-| 2 — Contactable + coverage | Email verifier, discovery, tech detect, audit, FSQ, own search index, fuzzy dedupe, coverage map | Verifier ≥ 95% on golden corpus, dedupe precision ≥ 98% |
+| **2 — Contactable + coverage** ✓ | Email verifier, discovery, tech detect, audit, FSQ, own Overpass, fuzzy dedupe, coverage map, Maps Full mode | Verifier ≥ 95% on golden corpus, dedupe precision ≥ 98% |
 | 3 — Intelligence | Niche profiles, AI expansion, scoring + feedback, pipeline, schedules, exports | Top-tier keep rate ≥ 60% |
-| 4 — Signals | Ad Library, hiring posts, Common Crawl, review mining, registries, MCP server | Per-signal yield and precision report |
+| 4 — Signals | Ad Library, hiring posts, Common Crawl, Brave, Companies House, review mining, registries, MCP server | Per-signal yield and precision report |
 
 ## Responsible use
 

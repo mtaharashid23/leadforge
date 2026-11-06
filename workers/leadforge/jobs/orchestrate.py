@@ -71,4 +71,7 @@ def orchestrate(ctx: Ctx, job: Job) -> None:
                     enqueue_cell(conn, job.workspace_id, search["id"], keyword, cell)
         if "osm" in p["sources"]:
             enqueue_osm_tiles(conn, job.workspace_id, search["id"], p)
+        if "fsq" in p["sources"]:
+            enqueue(conn, job.workspace_id, search["id"], "fsq.area", {"search_id": search["id"]}, PRIORITY_OSM,
+                    key=f"fsq:{search['id']}")
         ctx.heartbeat()

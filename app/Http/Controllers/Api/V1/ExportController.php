@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** CSV / XLSX export of a search's leads. Suppressed leads are always excluded. */
 class ExportController extends Controller
 {
-    private const HEADER = ['Name', 'Category', 'Phone', 'Email', 'WhatsApp', 'Website', 'Address', 'Rating', 'Reviews', 'Score', 'Facebook', 'Instagram', 'LinkedIn', 'Sources', 'Latitude', 'Longitude', 'Status'];
+    private const HEADER = ['Name', 'Category', 'Phone', 'Phone verdict', 'Email', 'Email verdict', 'Guessed emails (unverified)', 'WhatsApp', 'Website', 'Address', 'Rating', 'Reviews', 'Score', 'Tier', 'Facebook', 'Instagram', 'LinkedIn', 'Sources', 'Latitude', 'Longitude', 'Status'];
 
     public function __invoke(Request $request, int $search): StreamedResponse
     {
@@ -65,11 +65,14 @@ class ExportController extends Controller
         $contacts = $b->contacts->reject(fn ($c) => ($c->kind === 'email' && isset($blockedEmails[$c->value]))
             || (in_array($c->kind, ['phone', 'whatsapp'], true) && isset($blockedPhones[$c->value])));
         $first = fn (string $kind, ?string $label = null) => $contacts->first(fn ($c) => $c->kind === $kind && ($label === null || $c->label === $label))?->value;
-        $emails = $contacts->where('kind', 'email')->pluck('value')->implode('; ') ?: $b->email;
+        // Published emails that did not fail verification; guesses go in their own, clearly labelled column.
+        $published = $contacts->where('kind', 'email')->where('origin', '!=', 'guessed')->where('verdict', '!=', 'invalid');
+        $emails = $published->pluck('value')->implode('; ') ?: $b->email;
+        $guessed = $contacts->where('kind', 'email')->where('origin', 'guessed')->where('verdict', '!=', 'invalid')->pluck('value')->implode('; ');
 
         return [
-            $b->name, $b->primary_category, $b->phone_e164, $emails, $first('whatsapp'), $b->website, $b->address,
-            $b->rating, $b->review_count, $b->score,
+            $b->name, $b->primary_category, $b->phone_e164, $b->phone_verdict, $emails, $b->email_verdict, $guessed ?: null,
+            $first('whatsapp'), $b->website, $b->address, $b->rating, $b->review_count, $b->score, $b->tier,
             $first('social', 'facebook'), $first('social', 'instagram'), $first('social', 'linkedin'),
             $b->sourceRecords->pluck('source')->unique()->implode(', '), $b->lat, $b->lng, $b->status,
         ];

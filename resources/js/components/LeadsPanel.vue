@@ -1,5 +1,5 @@
 <script setup>
-import { PhDownloadSimple, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPhone, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
+import { PhCrown, PhDownloadSimple, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPhone, PhSealCheck, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Select from 'primevue/select';
@@ -7,11 +7,13 @@ import { computed, reactive, ref, watch } from 'vue';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
 import LeadDrawer from './LeadDrawer.vue';
+import VerdictBadge from './VerdictBadge.vue';
 
 /** Leads of one search: filters, sort, paging, export, and the lead drawer. Reloads while the search runs. */
 const props = defineProps({
     searchId: { type: Number, required: true },
     refreshKey: { type: [Number, String], default: 0 },
+    openRequest: { type: Object, default: null }, // { id, at } from the map: open that lead's drawer
 });
 
 const auth = useAuthStore();
@@ -22,7 +24,8 @@ const loading = ref(true);
 const error = ref('');
 const openId = ref(null);
 
-const filters = reactive({ has_email: false, has_phone: false, has_website: false, has_whatsapp: false, min_rating: false, q: '', sort: '-score' });
+const BOOLS = ['has_email', 'deliverable_email', 'has_phone', 'verified_phone', 'has_whatsapp', 'has_website'];
+const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), min_rating: false, top_tier: false, q: '', sort: '-score' });
 const SORTS = [
     { label: 'Best score', value: '-score' },
     { label: 'Highest rated', value: '-rating' },
@@ -30,8 +33,11 @@ const SORTS = [
     { label: 'Name A–Z', value: 'name' },
 ];
 const chips = [
+    { key: 'top_tier', label: 'Top leads', icon: PhCrown },
     { key: 'has_email', label: 'Email', icon: PhEnvelopeSimple },
+    { key: 'deliverable_email', label: 'Deliverable email', icon: PhSealCheck },
     { key: 'has_phone', label: 'Phone', icon: PhPhone },
+    { key: 'verified_phone', label: 'Verified phone', icon: PhSealCheck },
     { key: 'has_whatsapp', label: 'WhatsApp', icon: PhWhatsappLogo },
     { key: 'has_website', label: 'Website', icon: PhGlobe },
     { key: 'min_rating', label: '4★ and up', icon: PhStar },
@@ -39,14 +45,19 @@ const chips = [
 
 const params = computed(() => {
     const p = { sort: filters.sort, page: page.value };
-    for (const c of ['has_email', 'has_phone', 'has_website', 'has_whatsapp']) if (filters[c]) p[c] = 1;
+    for (const c of BOOLS) if (filters[c]) p[c] = 1;
     if (filters.min_rating) p.min_rating = 4;
+    if (filters.top_tier) p.tier = ['strong', 'promising'];
     if (filters.q.trim()) p.q = filters.q.trim();
     return p;
 });
 const exportHref = (format) => {
-    const p = new URLSearchParams({ ...params.value, format });
-    p.delete('page');
+    const p = new URLSearchParams({ format });
+    for (const [k, v] of Object.entries(params.value)) {
+        if (k === 'page') continue;
+        if (Array.isArray(v)) v.forEach((x) => p.append(`${k}[]`, x));
+        else p.set(k, v);
+    }
     return `/api/v1/searches/${props.searchId}/export?${p}`;
 };
 
@@ -72,11 +83,12 @@ watch(() => filters.q, () => {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => ((page.value = 1), load()), 350);
 });
-watch(() => [filters.sort, filters.has_email, filters.has_phone, filters.has_website, filters.has_whatsapp, filters.min_rating], () => {
+watch(() => [filters.sort, filters.min_rating, filters.top_tier, ...BOOLS.map((k) => filters[k])], () => {
     page.value = 1;
     load();
 });
 watch(() => props.refreshKey, () => load({ silent: true }));
+watch(() => props.openRequest, (r) => r && (openId.value = r.id));
 load();
 
 function onPage(e) {
@@ -92,10 +104,12 @@ function onRemoved(id) {
     total.value = Math.max(0, total.value - 1);
 }
 
+// The lead's own `email` is the verifier's pick (best verdict, published only); guesses never show here.
 const contactsOf = (r) => ({
-    email: r.contacts?.find((c) => c.kind === 'email')?.value ?? r.email,
+    email: r.email,
     whatsapp: r.contacts?.some((c) => c.kind === 'whatsapp'),
 });
+const TIER = { strong: 'Strong', promising: 'Promising', plausible: 'Plausible', low: 'Low' };
 const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.trim());
 </script>
 
@@ -139,12 +153,15 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
                     <button type="button" class="flex w-full flex-col gap-2 px-5 py-4 text-left active:bg-primary-500/5" @click="openId = r.id">
                         <div class="flex items-start justify-between gap-3">
                             <span class="font-medium leading-snug">{{ r.name }}</span>
-                            <span class="tabular shrink-0 rounded-md bg-primary-500/12 px-1.5 py-0.5 font-mono text-xs text-primary-700 dark:text-primary-300">{{ r.score }}</span>
+                            <span class="flex shrink-0 items-center gap-1.5">
+                                <span v-if="r.tier && r.tier !== 'low'" class="text-[11px] text-surface-500">{{ TIER[r.tier] }}</span>
+                                <span class="tabular rounded-md bg-primary-500/12 px-1.5 py-0.5 font-mono text-xs text-primary-700 dark:text-primary-300">{{ r.score }}</span>
+                            </span>
                         </div>
                         <p class="truncate text-xs text-surface-500">{{ r.category || '—' }}<span v-if="r.rating"> · ★ {{ r.rating }}</span></p>
                         <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-600 dark:text-surface-300">
-                            <span v-if="contactsOf(r).email" class="flex items-center gap-1"><PhEnvelopeSimple :size="13" weight="light" /> {{ contactsOf(r).email }}</span>
-                            <span v-if="r.phone" class="flex items-center gap-1"><PhPhone :size="13" weight="light" /> {{ r.phone }}</span>
+                            <span v-if="contactsOf(r).email" class="flex min-w-0 items-center gap-1"><PhEnvelopeSimple :size="13" weight="light" class="shrink-0" /> <span class="truncate">{{ contactsOf(r).email }}</span> <VerdictBadge :verdict="r.email_verdict" compact /></span>
+                            <span v-if="r.phone" class="flex items-center gap-1"><PhPhone :size="13" weight="light" /> {{ r.phone }} <VerdictBadge v-if="r.phone_verdict === 'verified'" verdict="verified" compact /></span>
                             <span v-if="contactsOf(r).whatsapp" class="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><PhWhatsappLogo :size="13" weight="light" /> WhatsApp</span>
                         </div>
                     </button>
@@ -176,9 +193,10 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
                     </Column>
                     <Column header="Contact" style="min-width: 13rem">
                         <template #body="{ data }">
-                            <p v-if="contactsOf(data).email" class="flex items-center gap-1.5 truncate text-[13px]"><PhEnvelopeSimple :size="14" weight="light" class="text-surface-400" /> {{ contactsOf(data).email }}</p>
-                            <p v-if="data.phone" class="tabular flex items-center gap-1.5 font-mono text-xs text-surface-600 dark:text-surface-300"><PhPhone :size="14" weight="light" class="text-surface-400" /> {{ data.phone }}
-                                <PhWhatsappLogo v-if="contactsOf(data).whatsapp" :size="14" weight="fill" class="text-emerald-500" aria-label="WhatsApp" /></p>
+                            <p v-if="contactsOf(data).email" class="flex items-center gap-1.5 text-[13px]"><PhEnvelopeSimple :size="14" weight="light" class="shrink-0 text-surface-400" /> <span class="truncate" style="max-width: 15rem">{{ contactsOf(data).email }}</span> <VerdictBadge :verdict="data.email_verdict" compact /></p>
+                            <p v-if="data.phone" class="flex items-center gap-1.5 text-xs text-surface-600 dark:text-surface-300"><PhPhone :size="14" weight="light" class="text-surface-400" /> <span class="tabular font-mono">{{ data.phone }}</span>
+                                <PhWhatsappLogo v-if="contactsOf(data).whatsapp" :size="14" weight="fill" class="text-emerald-500" aria-label="WhatsApp" />
+                                <VerdictBadge v-if="data.phone_verdict === 'verified'" verdict="verified" compact /></p>
                             <p v-if="!contactsOf(data).email && !data.phone" class="text-xs text-surface-500">{{ data.enrich_status === 'pending' ? 'Checking…' : '—' }}</p>
                         </template>
                     </Column>
@@ -188,12 +206,13 @@ const anyFilter = computed(() => chips.some((c) => filters[c.key]) || filters.q.
                     <Column header="Rating" style="width: 6rem" header-class="hidden lg:table-cell" body-class="hidden lg:table-cell">
                         <template #body="{ data }"><span v-if="data.rating" class="tabular flex items-center gap-1 font-mono text-[13px]"><PhStar :size="13" weight="fill" class="text-amber-400" /> {{ data.rating }}</span><span v-else class="text-surface-500">—</span></template>
                     </Column>
-                    <Column header="Score" style="width: 6rem">
+                    <Column header="Score" style="width: 7.5rem">
                         <template #body="{ data }">
                             <div class="flex items-center gap-2">
                                 <span class="tabular w-7 font-mono text-[13px]">{{ data.score }}</span>
                                 <div class="h-1 w-10 overflow-hidden rounded-full bg-black/5 dark:bg-white/[0.06]"><div class="h-full rounded-full bg-primary-500 dark:bg-primary-400" :style="{ width: data.score + '%' }" /></div>
                             </div>
+                            <p v-if="data.tier" class="mt-1 text-[11px] text-surface-500">{{ TIER[data.tier] }}<span v-if="data.score_confidence !== null && data.score_confidence < 0.6"> · provisional</span></p>
                         </template>
                     </Column>
                 </DataTable>

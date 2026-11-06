@@ -12,6 +12,12 @@ class BusinessContact extends Model
 
     protected function casts(): array
     {
-        return ['checked_at' => 'datetime'];
+        return [
+            'checked_at' => 'datetime',
+            'verified_at' => 'datetime',
+            'verify_detail' => 'array',
+            'seen_in' => 'array',
+            'confidence' => 'float',
+        ];
     }
 }

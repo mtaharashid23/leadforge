@@ -113,4 +113,68 @@ class LeadApiTest extends TestCase
 
         $this->actingAs($owner)->spa()->getJson("/api/v1/searches/{$search->id}/leads")->assertJsonCount(0, 'data');
     }
+
+    public function test_verdict_and_tier_filters_and_fields(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $good = $this->makeBusiness($search, ['score' => 82, 'tier' => 'strong', 'score_confidence' => 0.8, 'email' => 'hi@g.pk',
+            'email_verdict' => 'likely_valid', 'phone_e164' => '+923001234567', 'phone_verdict' => 'verified',
+            'tech' => [['name' => 'WordPress', 'category' => 'cms']], 'site_audit' => ['issues' => ['no_viewport']]],
+            [['email', 'hi@g.pk', ['verdict' => 'likely_valid', 'confidence' => 0.8, 'verify_detail' => ['reason' => 'published_own_domain']]]]);
+        $this->makeBusiness($search, ['score' => 30, 'tier' => 'low', 'email_verdict' => 'invalid'],
+            [['email', 'x@gone.pk', ['verdict' => 'invalid']], ['email', 'info@gone.pk', ['origin' => 'guessed', 'verdict' => 'risky']]]);
+        $base = "/api/v1/searches/{$search->id}/leads";
+
+        $this->actingAs($owner)->spa()->getJson("{$base}?has_email=1")->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $good->id);
+        $this->actingAs($owner)->spa()->getJson("{$base}?deliverable_email=1")->assertJsonCount(1, 'data');
+        $this->actingAs($owner)->spa()->getJson("{$base}?verified_phone=1")->assertJsonCount(1, 'data');
+        $this->actingAs($owner)->spa()->getJson("{$base}?tier[]=strong&tier[]=promising")->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.tier', 'strong')->assertJsonPath('data.0.email_verdict', 'likely_valid');
+        $this->actingAs($owner)->spa()->getJson("{$base}?tier[]=bogus")->assertStatus(422);
+
+        $this->actingAs($owner)->spa()->getJson("/api/v1/leads/{$good->id}")->assertOk()
+            ->assertJsonPath('data.tech.0.name', 'WordPress')
+            ->assertJsonPath('data.site_audit.issues.0', 'no_viewport')
+            ->assertJsonPath('data.score_confidence', 0.8)
+            ->assertJsonPath('data.contacts.0.verdict', 'likely_valid')
+            ->assertJsonPath('data.contacts.0.verdict_reason', 'published_own_domain');
+    }
+
+    public function test_full_details_queues_one_job_per_google_lead_per_hour(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $google = $this->makeBusiness($search, ['google_data_id' => '0x5:0x1', 'google_place_id' => 'ChIJ'.str_repeat('a', 23)]);
+        $osmOnly = $this->makeBusiness($search, ['osm_id' => 'node/5']);
+
+        $this->actingAs($owner)->spa()->postJson('/api/v1/leads/full-details', ['ids' => [$google->id, $osmOnly->id]])
+            ->assertStatus(202)->assertJsonPath('data.queued', 1)->assertJsonPath('data.skipped', 1);
+        $this->actingAs($owner)->spa()->postJson('/api/v1/leads/full-details', ['ids' => [$google->id]])
+            ->assertStatus(202)->assertJsonPath('data.queued', 0);
+
+        $job = \App\Models\WorkerJob::where('type', 'maps.place')->sole();
+        $this->assertEquals(['search_id' => $search->id, 'business_id' => $google->id], $job->payload);
+        $this->actingAs($owner)->spa()->postJson('/api/v1/leads/full-details', ['ids' => []])->assertStatus(422);
+        $this->actingAs($owner)->spa()->getJson("/api/v1/leads/{$google->id}")->assertJsonPath('data.has_google_listing', true);
+    }
+
+    public function test_full_details_is_forbidden_for_viewers(): void
+    {
+        $owner = $this->makeUser('owner');
+        $lead = $this->makeBusiness($this->leadsSearchFor($owner), ['google_data_id' => '0x5:0x2', 'google_place_id' => 'ChIJ'.str_repeat('b', 23)]);
+        $viewer = $this->makeUser('viewer', \App\Models\Workspace::find($owner->current_workspace_id));
+
+        $this->actingAs($viewer)->spa()->postJson('/api/v1/leads/full-details', ['ids' => [$lead->id]])->assertForbidden();
+        $this->assertSame(0, \App\Models\WorkerJob::where('type', 'maps.place')->count());
+    }
+
+    public function test_full_details_never_queues_another_workspaces_leads(): void
+    {
+        $lead = $this->makeBusiness($this->leadsSearchFor($this->makeUser('owner')), ['google_data_id' => '0x5:0x3', 'google_place_id' => 'ChIJ'.str_repeat('c', 23)]);
+
+        $this->actingAs($this->makeUser('owner'))->spa()->postJson('/api/v1/leads/full-details', ['ids' => [$lead->id]])
+            ->assertStatus(202)->assertJsonPath('data.queued', 0);
+        $this->assertSame(0, \App\Models\WorkerJob::where('type', 'maps.place')->count());
+    }
 }

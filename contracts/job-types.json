@@ -90,6 +90,80 @@
           "type": "integer"
         }
       }
+    },
+    "enrich.verify": {
+      "description": "Verifies a business's email contacts (DNS mode by default, SMTP behind VERIFIER_MODE=smtp), sets email/phone verdicts, then rescores.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "business_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "resolve.fuzzy": {
+      "description": "After discovery + enrichment: fuzzy dedupe (name + 150 m). Auto-merges >= 0.85, queues 0.65-0.85 for review.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "resolve.merge": {
+      "description": "Merge one reviewed candidate pair (from the review queue).",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "candidate_id": {
+          "type": "integer"
+        },
+        "user_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "resolve.unmerge": {
+      "description": "Undo one merge from merge_log (recreates the merged lead exactly).",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "merge_log_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "coverage.compute": {
+      "description": "After dedupe: per-cell source counts, overlaps and a Chapman capture-recapture coverage band.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "fsq.area": {
+      "description": "Foursquare OS Places for the search circle from the local country extract (DuckDB). Skipped with a note when the extract is missing.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "maps.place": {
+      "description": "Full-mode Google Maps details for one lead the user selected (phone, website, categories, hours). Never review counts (hidden in Google's limited view).",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "business_id": {
+          "type": "integer"
+        }
+      }
     }
   }
 }

@@ -1,7 +1,7 @@
 """Entity resolution pass 1 (exact keys) + survivorship (spec §9).
 
 Match order inside one workspace: source id (Google data id / OSM id) → registrable domain →
-E.164 phone. Fuzzy name+distance matching is Phase 2. Every field we set records
+E.164 phone. Fuzzy name+distance matching lives in resolve/fuzzy.py. Every field we set records
 {source, at} in businesses.provenance.
 """
 
@@ -19,7 +19,7 @@ from leadforge.common.models import SourceRecord
 from leadforge.resolve import normalize
 
 # Higher wins when two sources disagree on a field.
-PRIORITY = {"google_maps": 2, "osm": 1, "website": 0}
+PRIORITY = {"google_maps": 2, "osm": 1, "fsq": 1, "website": 0}
 FIELDS = ("name", "primary_category", "address", "lat", "lng", "phone_e164", "website", "domain", "email", "rating", "review_count")
 
 
@@ -81,13 +81,23 @@ def _lock_keys(conn: psycopg.Connection, workspace_id: int, rec: SourceRecord, v
 def _find(conn: psycopg.Connection, workspace_id: int, rec: SourceRecord, vals: dict) -> dict | None:
     # A domain/phone match must not swallow a listing the same source already knows is different
     # (e.g. two branches of a chain sharing one website).
-    strong_col = {"google_maps": "google_data_id", "osm": "osm_id"}.get(rec.source)
+    strong_col = {"google_maps": "google_data_id", "osm": "osm_id", "fsq": "fsq_id"}.get(rec.source)
     guard = f" AND ({strong_col} IS NULL OR {strong_col} = %s)" if strong_col else ""
+    if strong_col:  # a listing merged away by fuzzy dedupe resolves to the business that absorbed it
+        row = conn.execute(
+            """SELECT b.* FROM business_aliases a JOIN businesses b ON b.id = a.business_id
+                WHERE a.workspace_id = %s AND a.source = %s AND a.source_id = %s FOR UPDATE OF b""",
+            (workspace_id, rec.source, rec.source_id),
+        ).fetchone()
+        if row:
+            return row
     probes: list[tuple[str, object]] = []
     if rec.source == "google_maps":
         probes.append(("google_data_id", rec.source_id))
     elif rec.source == "osm":
         probes.append(("osm_id", rec.source_id))
+    elif rec.source == "fsq":
+        probes.append(("fsq_id", rec.source_id))
     if vals["domain"]:
         probes.append(("domain", vals["domain"]))
     if vals["phone_e164"]:
@@ -134,14 +144,16 @@ def _merge_fields(existing: dict, vals: dict, source: str) -> tuple[dict, dict]:
 
 
 def _add_contact(conn: psycopg.Connection, business_id: int, kind: str, value: str | None, source: str,
-                 label: str | None = None, source_url: str | None = None) -> None:
+                 label: str | None = None, source_url: str | None = None, origin: str = "published") -> None:
     if not value:
         return
     conn.execute(
-        """INSERT INTO business_contacts (business_id, kind, value, label, source, source_url, checked_at)
-           VALUES (%s, %s, %s, %s, %s, %s, now())
-           ON CONFLICT (business_id, kind, value) DO UPDATE SET checked_at = now()""",
-        (business_id, kind, value[:255], label, source, source_url),
+        """INSERT INTO business_contacts AS bc (business_id, kind, value, label, source, source_url, origin, seen_in, checked_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, jsonb_build_array(%s::text), now())
+           ON CONFLICT (business_id, kind, value) DO UPDATE SET checked_at = now(),
+               origin = CASE WHEN EXCLUDED.origin = 'published' THEN 'published' ELSE bc.origin END,
+               seen_in = CASE WHEN bc.seen_in ? EXCLUDED.source THEN bc.seen_in ELSE bc.seen_in || jsonb_build_array(EXCLUDED.source) END""",
+        (business_id, kind, value[:255], label, source, source_url, origin, source),
     )
 
 
@@ -176,17 +188,18 @@ def _upsert(conn, workspace_id, search_id, rec, region) -> tuple[int | None, boo
         row = conn.execute(
             """INSERT INTO businesses (workspace_id, stable_id, name, name_norm, primary_category, categories, address,
                    lat, lng, geog, phone_e164, website, domain, email, rating, review_count,
-                   google_data_id, google_place_id, osm_id, provenance, first_seen_at, last_seen_at, created_at, updated_at)
+                   google_data_id, google_place_id, osm_id, fsq_id, provenance, first_seen_at, last_seen_at, created_at, updated_at)
                VALUES (%(ws)s, %(sid)s, %(name)s, %(norm)s, %(primary_category)s, %(cats)s, %(address)s, %(lat)s, %(lng)s,
                    CASE WHEN %(lat)s::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(%(lng)s, %(lat)s), 4326)::geography END,
                    %(phone_e164)s, %(website)s, %(domain)s, %(email)s, %(rating)s, %(review_count)s,
-                   %(gid)s, %(pid)s, %(osm)s, %(prov)s, now(), now(), now(), now())
+                   %(gid)s, %(pid)s, %(osm)s, %(fsq)s, %(prov)s, now(), now(), now(), now())
                RETURNING id""",
             {**vals, "ws": workspace_id, "sid": _stable_id(rec), "norm": normalize.name_norm(rec.name),
              "cats": json.dumps(categories), "prov": json.dumps(prov),
              "gid": rec.source_id if rec.source == "google_maps" else None,
              "pid": rec.extra.get("place_id") if rec.source == "google_maps" else None,
-             "osm": rec.source_id if rec.source == "osm" else None},
+             "osm": rec.source_id if rec.source == "osm" else None,
+             "fsq": rec.source_id if rec.source == "fsq" else None},
         ).fetchone()
         business_id, created = row["id"], True
     else:
@@ -201,6 +214,8 @@ def _upsert(conn, workspace_id, search_id, rec, region) -> tuple[int | None, boo
             sets["google_place_id"] = rec.extra.get("place_id")
         if rec.source == "osm" and not existing.get("osm_id"):
             sets["osm_id"] = rec.source_id
+        if rec.source == "fsq" and not existing.get("fsq_id"):
+            sets["fsq_id"] = rec.source_id
         assignments = ", ".join(f"{k} = %({k})s" for k in sets)
         geog = ", geog = ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography" if ("lat" in changes or "lng" in changes) else ""
         conn.execute(
@@ -226,5 +241,5 @@ def _upsert(conn, workspace_id, search_id, rec, region) -> tuple[int | None, boo
 
 
 def add_contact(conn: psycopg.Connection, business_id: int, kind: str, value: str | None, source: str,
-                label: str | None = None, source_url: str | None = None) -> None:
-    _add_contact(conn, business_id, kind, value, source, label, source_url)
+                label: str | None = None, source_url: str | None = None, origin: str = "published") -> None:
+    _add_contact(conn, business_id, kind, value, source, label, source_url, origin)

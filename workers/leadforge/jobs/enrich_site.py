@@ -5,13 +5,22 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from urllib.parse import urlsplit
+
+from leadforge.enrich import audit, tech
 from leadforge.enrich.crawl import crawl_site
+from leadforge.jobs.common import queue_verify
 from leadforge.resolve import normalize
 from leadforge.resolve.merge import add_contact, is_suppressed
 from leadforge.runner.context import Ctx
 from leadforge.runner.queue import Job
 from leadforge.runner.registry import handler
 from leadforge.runner.searches import load, rescore
+from leadforge.jobs import enrich_verify
+from leadforge.verify import dns
+
+# Role mailboxes guessed when a site publishes no email (spec §7 stage 6, §23.8: role addresses only).
+GUESS_LOCALS = ("info", "contact")
 
 _STATUS = {"ok": "done", "robots_disallowed": "skipped", "not_html": "skipped", "unreachable": "failed", "blocked": "failed"}
 
@@ -22,6 +31,19 @@ def _best_email(emails: set[str], domain: str | None) -> str | None:
     ranked = sorted(emails, key=lambda e: (0 if domain and e.endswith("@" + domain) else 1,
                                            0 if e.split("@")[0] in ("info", "contact", "hello", "sales", "office") else 1, e))
     return ranked[0]
+
+
+def _known_email(conn, business_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM business_contacts WHERE business_id = %s AND kind = 'email' AND origin = 'published'",
+                        (business_id,)).fetchone() is not None
+
+
+def _accepts_mail(conn, domain: str) -> bool:
+    """Only guess when DNS says the domain takes mail at all (no point guessing for a null-MX domain)."""
+    try:
+        return dns.cached_profile(conn, domain, enrich_verify.get_resolver()).accepts_mail
+    except dns.LookupFailed:
+        return False
 
 
 @handler("enrich.site")
@@ -46,7 +68,25 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
     ex.phones = {n for n in ex.phones if not is_suppressed(conn, ws, [("phone", n)])}
     ex.whatsapp = {n for n in ex.whatsapp if not is_suppressed(conn, ws, [("phone", n)])}
 
+    tech_found: list[dict] = []
+    site_audit: dict | None = None
+    if result.status == "ok" and result.home is not None:
+        home = result.home
+        tech_found = tech.detect(home.html, home.headers, home.cookies)
+        host = urlsplit(src_url).hostname or ""
+        tls = audit.tls_info(host) if src_url.startswith("https://") and host else None
+        site_audit = audit.audit(home.html, final_url=src_url, ttfb_ms=home.ttfb_ms, page_bytes=home.page_bytes,
+                                 tls=tls, tech_found=tech_found)
+        ctx.heartbeat()
+
+    guesses: list[str] = []
+    site_domain = biz["domain"] or normalize.domain(biz["website"])
+    if result.status == "ok" and not ex.emails and site_domain and not _known_email(conn, biz["id"]) and _accepts_mail(conn, site_domain):
+        guesses = [g for g in (f"{loc}@{site_domain}" for loc in GUESS_LOCALS) if not is_suppressed(conn, ws, [("email", g)])]
+
     with conn.transaction():
+        for email in guesses:
+            add_contact(conn, biz["id"], "email", email, "guess", source_url=None, origin="guessed")
         for email in sorted(ex.emails):
             add_contact(conn, biz["id"], "email", email, "website", source_url=src_url)
         for phone in sorted(ex.phones):
@@ -57,6 +97,8 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
             add_contact(conn, biz["id"], "social", url, "website", label=network, source_url=src_url)
 
         sets = {"enrich_status": _STATUS.get(result.status, "failed"), "enrich_note": result.status}
+        if site_audit is not None:
+            sets.update(tech=json.dumps(tech_found), site_audit=json.dumps(site_audit))
         prov = dict(biz["provenance"] or {})
         best = _best_email(ex.emails, biz["domain"] or normalize.domain(biz["website"]))
         if best and not biz["email"]:
@@ -68,4 +110,5 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         sets["provenance"] = json.dumps(prov)
         assignments = ", ".join(f"{k} = %({k})s" for k in sets)
         conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
-        rescore(conn, biz["id"], p["keywords"])
+        rescore(conn, biz["id"], p["keywords"], p.get("country"))
+        queue_verify(conn, ws, job.search_id, biz["id"], "site")

@@ -12,6 +12,11 @@ final class LeadQuery
 {
     public const SORTS = ['score', '-score', 'name', '-name', 'rating', '-rating', 'review_count', '-review_count'];
 
+    public const TIERS = ['strong', 'promising', 'plausible', 'low'];
+
+    /** Email verdicts we treat as "send-worthy" (spec §8). */
+    public const DELIVERABLE = ['valid', 'valid_soft', 'likely_valid'];
+
     /** @param array<string, mixed> $f validated filters */
     public static function for(Search $search, array $f): Builder
     {
@@ -23,7 +28,19 @@ final class LeadQuery
             Suppression::excludeFrom($q);
         }
         if (! empty($f['has_email'])) {
-            $q->whereExists(fn ($s) => $s->from('business_contacts')->whereColumn('business_id', 'businesses.id')->where('kind', 'email'));
+            // A published email that did not fail verification; guessed role addresses do not count.
+            $q->whereExists(fn ($s) => $s->from('business_contacts')->whereColumn('business_id', 'businesses.id')
+                ->where('kind', 'email')->where('origin', 'published')
+                ->where(fn ($v) => $v->whereNull('verdict')->orWhere('verdict', '<>', 'invalid')));
+        }
+        if (! empty($f['deliverable_email'])) {
+            $q->whereIn('businesses.email_verdict', self::DELIVERABLE);
+        }
+        if (! empty($f['verified_phone'])) {
+            $q->where('businesses.phone_verdict', 'verified');
+        }
+        if (! empty($f['tier'])) {
+            $q->whereIn('businesses.tier', (array) $f['tier']);
         }
         if (! empty($f['has_phone'])) {
             $q->whereNotNull('businesses.phone_e164');
@@ -58,6 +75,10 @@ final class LeadQuery
             'has_phone' => ['sometimes', 'boolean'],
             'has_website' => ['sometimes', 'boolean'],
             'has_whatsapp' => ['sometimes', 'boolean'],
+            'deliverable_email' => ['sometimes', 'boolean'],
+            'verified_phone' => ['sometimes', 'boolean'],
+            'tier' => ['sometimes', 'array'],
+            'tier.*' => ['string', 'in:'.implode(',', self::TIERS)],
             'include_suppressed' => ['sometimes', 'boolean'],
             'min_rating' => ['sometimes', 'numeric', 'min:0', 'max:5'],
             'q' => ['sometimes', 'string', 'max:100'],

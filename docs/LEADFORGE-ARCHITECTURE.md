@@ -761,3 +761,26 @@ Niche "dentist", Karachi centre, 8 km radius, Google Maps engine (public Overpas
 | Google blocks | 0 | 0 unhandled |
 
 **Verdict: pass with a documented reason for the lead count.** Two independent runs (2 vs 5 keywords) converge on ~450 Google-listed dental businesses inside this 8 km circle, so 500 is above the market size there, not an engine limit. Remaining same-place duplicates (same coordinates, different names) are exactly what Phase 2 fuzzy matching (name + PostGIS 150 m) targets. Known gaps carried to Phase 2: Maps listing no longer exposes review counts; OSM needs a self-hosted Overpass; emails are found, not yet SMTP-verified.
+
+---
+
+## 32. Phase 2 gate result (2026-11-07)
+
+Live tests rotated niche and city (Karachi dentists, Lahore restaurants and cafés, Islamabad gyms, Karachi banks) with Google Maps, our own Overpass and the Foursquare connector.
+
+| Gate | Result | Target |
+|---|---|---|
+| Email verifier on the golden corpus | **43/43 = 100 %** in DNS mode (`scripts/verify_gate.py`; first run 41/43 until the verifier stopped using Docker's DNS, which timed out on NXDOMAIN) | ≥ 95 % |
+| Dedupe recall on hand-labelled real pairs | **10/11 = 90.9 %** caught (7 auto-merged, 3 to review); the miss is a Google vs OSM State Bank record whose short OSM address lowers the score | ≥ 90 % |
+| Dedupe auto-merge precision | **7/7 = 100 %**; 0 of 39 different-business pairs within 150 m would auto-merge | ≥ 98 % |
+| Coverage report per cell | Stored for every search (`coverage_cells`), shown on the map; bands only where two sources overlap ≥ 3 businesses | per cell |
+
+Golden pairs: `workers/tests/fixtures/dedupe/golden_pairs.json` (built by `scripts/build_golden_pairs.py`, labels in the script) and checked by `tests/test_dedupe_golden.py`. The sample is small (11 same-business pairs), because OSM coverage of businesses in Pakistan is thin; grow it as more two-source searches run.
+
+**Findings carried forward:**
+- Coverage score proved its worth: Karachi banks showed "low" coverage. Cause: for queries like "bank" Google ranks results from a wide area, so few land inside a large first cell and the split rule never fired. Fix: a capped top-level cell always zooms in once. Google listings found went from 24 to 72 for the same area; coverage is still "low" (Maps 72, OSM 119, overlap 13). Next step (spec §4.3, Phase 3): zoom in and add query variants automatically where coverage is low.
+- Google shows logged-out visitors a "limited view" that hides reviews, so Full mode never reads review counts (it would mean digging out hidden values). The score's size dimension uses rating only.
+- Public Overpass mirrors failed during every run; our own Overpass (Pakistan extract) answers in about 0.3 s. Its image creates `/db` as 0700; run `chmod 755 /db` once (README).
+- OSM has few business POIs in Pakistan (3 gyms vs 37 on Maps in F-7), so most cells there are "insufficient". Foursquare adds a third source once its extract is downloaded (needs the user's free Hugging Face token).
+- Brave, Companies House and Common Crawl moved to Phase 4 (paid or UK-only keys, large separate build); not needed for the gate.
+- Incident: `migrate:fresh --env=testing` wiped the dev database because no `.env.testing` existed. Fixed with a test-only `.env.testing`; Phase 1 numbers stay recorded in §31.
