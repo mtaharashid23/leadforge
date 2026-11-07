@@ -60,6 +60,7 @@ Route::prefix('v1')->group(function () {
         Route::post('saved-searches/{saved}/run', [SavedSearchController::class, 'runNow'])->middleware(['can:searches.run', 'throttle:10,1'])->whereNumber('saved');
         Route::delete('saved-searches/{saved}', [SavedSearchController::class, 'destroy'])->middleware('can:searches.run')->whereNumber('saved');
         Route::get('notifications', [SavedSearchController::class, 'notifications'])->middleware('can:searches.view');
+        Route::post('notifications/seen', [SavedSearchController::class, 'seen'])->middleware('can:leads.view');
         Route::get('integrations', [IntegrationController::class, 'index'])->middleware('can:exports.run');
         Route::post('integrations', [IntegrationController::class, 'store'])->middleware('can:settings.manage');
         Route::patch('integrations/{integration}', [IntegrationController::class, 'update'])->middleware('can:settings.manage')->whereNumber('integration');

@@ -76,6 +76,42 @@ class SavedSearchApiTest extends TestCase
         unset($old);
     }
 
+    private function changeFixture(): array
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $watched = $this->makeBusiness($search, ['name' => 'Watched Co', 'status' => 'contacted']);
+        $other = $this->makeBusiness($search, ['name' => 'Not In Pipeline']);
+        $sig = fn ($b) => DB::table('business_signals')->insertGetId(['workspace_id' => $search->workspace_id, 'business_id' => $b->id,
+            'kind' => 'site_changed', 'source' => 'watch', 'evidence_key' => uniqid(), 'observed_at' => now(), 'detected_at' => now(),
+            'summary' => 'Website rebuilt: WordPress → Shopify', 'data' => '{}']);
+        $id = $sig($watched);
+        $sig($other);
+
+        return [$owner, $search, $id];
+    }
+
+    public function test_changes_on_pipeline_leads_are_notified_until_seen(): void
+    {
+        [$owner, $search, $id] = $this->changeFixture();
+
+        $this->actingAs($owner)->spa()->getJson('/api/v1/notifications')->assertOk()->assertJsonPath('meta.count', 1)
+            ->assertJsonPath('changes.0.name', 'Watched Co')->assertJsonPath('changes.0.search_id', $search->id)
+            ->assertJsonPath('changes.0.summary', 'Website rebuilt: WordPress → Shopify');
+        $this->actingAs($owner)->spa()->postJson('/api/v1/notifications/seen', ['signal_ids' => [$id]])->assertOk()->assertJsonPath('data.marked', 1);
+        $this->actingAs($owner)->spa()->getJson('/api/v1/notifications')->assertJsonPath('meta.count', 0);
+    }
+
+    public function test_another_workspace_neither_sees_nor_clears_changes(): void
+    {
+        [, , $id] = $this->changeFixture();
+        $intruder = $this->makeUser('owner');
+
+        $this->actingAs($intruder)->spa()->getJson('/api/v1/notifications')->assertOk()->assertJsonPath('meta.count', 0);
+        $this->actingAs($intruder)->spa()->postJson('/api/v1/notifications/seen', ['signal_ids' => [$id]])->assertOk()->assertJsonPath('data.marked', 0);
+        $this->assertNull(DB::table('business_signals')->where('id', $id)->value('seen_at'));
+    }
+
     public function test_viewer_cannot_schedule_and_other_workspaces_get_404(): void
     {
         $owner = $this->makeUser('owner');

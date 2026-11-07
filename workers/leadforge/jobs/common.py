@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from leadforge import signals
 from leadforge.jobs.orchestrate import enqueue
 from leadforge.runner.searches import rescore
@@ -24,11 +26,12 @@ def after_upsert(conn, workspace_id: int, search: dict, business_id: int) -> Non
         queue_verify(conn, workspace_id, search["id"], business_id, "source")  # e.g. an OSM email, no site to crawl
 
 
-def queue_verify(conn, workspace_id: int, search_id: int, business_id: int, reason: str) -> None:
+def queue_verify(conn, workspace_id: int, search_id: int, business_id: int, reason: str, *, linked: bool = True) -> None:
     """Verify the lead's emails once they are all collected. `reason` keeps one job per collection
     point (source merge vs. website crawl) so a later crawl that adds emails is verified too."""
     if conn.execute("SELECT 1 FROM business_contacts WHERE business_id = %s AND kind = 'email' AND verdict IS NULL",
                     (business_id,)).fetchone() is None:
         return
-    enqueue(conn, workspace_id, search_id, "enrich.verify", {"search_id": search_id, "business_id": business_id},
-            PRIORITY_VERIFY, key=f"verify:{search_id}:{business_id}:{reason}")
+    # linked=False (watch re-checks): the job only borrows the search's params and does not reopen it.
+    enqueue(conn, workspace_id, search_id if linked else None, "enrich.verify", {"search_id": search_id, "business_id": business_id},
+            PRIORITY_VERIFY, key=f"verify:{search_id}:{business_id}:{reason}" + ("" if linked else f":watch:{datetime.now(timezone.utc).date()}"))

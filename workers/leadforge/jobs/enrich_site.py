@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from leadforge import signals
-from leadforge.enrich import audit, hiring, rdap, reviews, tech
+from leadforge.enrich import audit, fingerprint, hiring, rdap, reviews, tech
 from leadforge.enrich.crawl import crawl_site
 from leadforge.jobs.common import queue_verify
 from leadforge.resolve import normalize
@@ -53,7 +53,11 @@ def _accepts_mail(conn, domain: str) -> bool:
 @handler("enrich.site")
 def enrich_site(ctx: Ctx, job: Job) -> None:
     conn = ctx.conn
-    search = load(conn, job.search_id, job.workspace_id)
+    # A weekly watch re-check (Phase 4 Task 5) is not tied to a search: the payload names the search whose
+    # params (country, keywords, profile) it borrows, without reopening that finished search.
+    search_id = job.search_id or int(job.payload["search_id"])
+    linked = job.search_id is not None
+    search = load(conn, search_id, job.workspace_id)
     p = search["params"]
     biz = conn.execute("SELECT * FROM businesses WHERE id = %s AND workspace_id = %s",
                        (job.payload["business_id"], job.workspace_id)).fetchone()
@@ -113,6 +117,19 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         for network, url in sorted(ex.socials.items()):
             add_contact(conn, biz["id"], "social", url, "website", label=network, source_url=src_url)
 
+        # Website change detection: compare with the previous crawl. Refused/blocked/not-HTML is not "offline".
+        if result.status in ("ok", "unreachable"):
+            new_fp = fingerprint.make(result.status == "ok", result.home.html if result.home else None, tech_found,
+                                      site_audit, ex.emails, ex.phones)
+            changes, stored = fingerprint.diff(biz["site_fingerprint"], new_fp)
+            conn.execute("UPDATE businesses SET site_fingerprint = %s WHERE id = %s", (json.dumps(stored), biz["id"]))
+            if changes:
+                signals.record(conn, ws, biz["id"], "site_changed", "watch", key=f"change:{datetime.now(timezone.utc).date()}",
+                               summary=fingerprint.summary(changes), observed_at=datetime.now(timezone.utc), evidence_url=src_url,
+                               data={"changes": changes})
+        if job.payload.get("watch"):
+            conn.execute("UPDATE businesses SET watch_checked_at = now() WHERE id = %s", (biz["id"],))
+
         sets = {"enrich_status": _STATUS.get(result.status, "failed"), "enrich_note": result.status}
         if site_audit is not None:
             sets.update(tech=json.dumps(tech_found), site_audit=json.dumps(site_audit))
@@ -134,4 +151,4 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         if result.status == "ok":
             signals.replace_site_reviews(conn, ws, biz["id"], reviews.from_jsonld(ex.jsonld, src_url))
         rescore(conn, biz["id"], p)
-        queue_verify(conn, ws, job.search_id, biz["id"], "site")
+        queue_verify(conn, ws, search_id, biz["id"], "site", linked=linked)

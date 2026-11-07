@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 
 import leadforge.jobs  # noqa: F401  (registers handlers)
 from leadforge import signals
-from leadforge.runner import queue, registry, schedules, searches
+from leadforge.runner import queue, registry, schedules, searches, watch
 from leadforge.runner.config import Config
 from leadforge.runner.context import Ctx
 
@@ -88,6 +88,7 @@ def main() -> None:
                         try:
                             schedules.run_due(conn)
                             signals.queue_decay(conn)  # idempotent: once a day per workspace
+                            watch.queue_due(conn)  # a few pipeline leads per minute, each once a week
                         except Exception:  # noqa: BLE001 - a bad schedule row must not stop the queue
                             log.exception("starting scheduled searches failed")
                     if not run_once(conn, cfg.worker_id, cfg.lease_seconds):

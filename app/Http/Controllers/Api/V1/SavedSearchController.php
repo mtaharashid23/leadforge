@@ -111,8 +111,41 @@ class SavedSearchController extends Controller
             'search_id' => $s->id, 'keywords' => $s->params['keywords'] ?? [], 'place' => $s->params['place_label'] ?? null,
             'new_count' => (int) ($s->progress['new_count'] ?? 0), 'finished_at' => $s->finished_at?->toIso8601String(),
         ])->values();
+        $changes = self::pipelineChanges($request->user()->currentWorkspaceId());
 
-        return response()->json(['data' => $items, 'meta' => ['count' => $items->count()]]);
+        return response()->json(['data' => $items, 'changes' => $changes, 'meta' => ['count' => $items->count() + $changes->count()]]);
+    }
+
+    /**
+     * Phase 4 change monitoring: recent, unseen signals on leads in the pipeline (kept, contacted, replied),
+     * newest first. Each links to the lead inside its latest search.
+     */
+    private static function pipelineChanges(int $workspaceId): \Illuminate\Support\Collection
+    {
+        return DB::table('business_signals AS g')->join('businesses AS b', 'b.id', '=', 'g.business_id')
+            ->where('g.workspace_id', $workspaceId)->where('b.workspace_id', $workspaceId)
+            ->whereIn('g.kind', ['site_changed', 'hiring', 'new_domain', 'closed'])
+            ->whereNull('g.seen_at')->where('g.detected_at', '>=', now()->subDays(14))->where('b.status', '<>', 'suppressed')
+            ->where(fn ($q) => $q->whereIn('b.status', ['contacted', 'replied'])
+                ->orWhere(fn ($k) => $k->where('b.status', 'new')->whereExists(fn ($f) => $f->from('lead_feedback')
+                    ->whereColumn('lead_feedback.business_id', 'b.id')->where('lead_feedback.label', 'keep'))))
+            ->orderByDesc('g.detected_at')->limit(15)
+            ->get(['g.id', 'g.business_id', 'g.kind', 'g.summary', 'g.detected_at', 'b.name'])
+            ->map(fn ($r) => [
+                'signal_id' => $r->id, 'business_id' => $r->business_id, 'name' => $r->name, 'kind' => $r->kind, 'summary' => $r->summary,
+                'detected_at' => $r->detected_at,
+                'search_id' => DB::table('search_business')->where('business_id', $r->business_id)->max('search_id'),
+            ])->values();
+    }
+
+    /** Mark change notifications as seen (only this workspace's). */
+    public function seen(Request $request): JsonResponse
+    {
+        $data = $request->validate(['signal_ids' => ['required', 'array', 'max:100'], 'signal_ids.*' => ['integer']]);
+        $n = DB::table('business_signals')->where('workspace_id', $request->user()->currentWorkspaceId())
+            ->whereIn('id', $data['signal_ids'])->whereNull('seen_at')->update(['seen_at' => now()]);
+
+        return response()->json(['data' => ['marked' => $n]]);
     }
 
     private function find(Request $request, int $id): object

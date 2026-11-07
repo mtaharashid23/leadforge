@@ -47,7 +47,7 @@ def _verify_email(conn, value: str, origin: str, business_domain: str | None):
 @handler("enrich.verify")
 def enrich_verify(ctx: Ctx, job: Job) -> None:
     conn = ctx.conn
-    search = load(conn, job.search_id, job.workspace_id)
+    search = load(conn, job.search_id or int(job.payload["search_id"]), job.workspace_id)  # unlinked after a watch re-check
     p = search["params"]
     biz = conn.execute("SELECT * FROM businesses WHERE id = %s AND workspace_id = %s",
                        (job.payload["business_id"], job.workspace_id)).fetchone()

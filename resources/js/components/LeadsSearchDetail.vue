@@ -1,6 +1,7 @@
 <script setup>
 import { PhBroadcast, PhCheckCircle, PhCompass, PhEnvelopeSimple, PhGlobe, PhMapPin, PhWarningCircle } from '@phosphor-icons/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import DuplicatesPanel from './DuplicatesPanel.vue';
 import LeadsMap from './LeadsMap.vue';
 import LearningPanel from './LearningPanel.vue';
@@ -25,6 +26,9 @@ const pct = computed(() => (p.value.total ? Math.round((p.value.done / p.value.t
 // Reload the leads list when the found/enriched counts move (cheap: one request per change).
 const merged = ref(0); // bumped when a merge/undo finishes so the leads list reloads
 const openRequest = ref(null);
+// ?lead=123 (from a change notification) opens that lead's drawer.
+const route = useRoute();
+watch(() => route.query.lead, (id) => id && (openRequest.value = { id: Number(id), at: Date.now() }), { immediate: true });
 const labels = ref(0); // bumped on every keep/maybe/reject
 const mapKey = computed(() => `${props.search.status}-${p.value.coverage?.found ?? ''}-${merged.value}-${Math.floor((p.value.found ?? 0) / 25)}`);
 const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0}-${props.search.status}-${merged.value}`);

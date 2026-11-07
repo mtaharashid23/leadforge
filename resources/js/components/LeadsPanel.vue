@@ -114,7 +114,7 @@ watch(() => [filters.sort, filters.min_rating, filters.top_tier, filters.new_onl
     load();
 });
 watch(() => props.refreshKey, () => load({ silent: true }));
-watch(() => props.openRequest, (r) => r && (openId.value = r.id));
+watch(() => props.openRequest, (r) => r && (openId.value = r.id), { immediate: true }); // also a request present at mount (?lead=)
 load();
 
 function onPage(e) {
