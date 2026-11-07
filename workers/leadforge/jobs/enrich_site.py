@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from leadforge import signals
-from leadforge.enrich import audit, hiring, tech
+from leadforge.enrich import audit, hiring, rdap, tech
 from leadforge.enrich.crawl import crawl_site
 from leadforge.jobs.common import queue_verify
 from leadforge.resolve import normalize
@@ -94,6 +94,10 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
 
     guesses: list[str] = []
     site_domain = biz["domain"] or normalize.domain(biz["website"])
+    try:  # warm the RDAP cache outside the write (one public request per domain, cached 180 days)
+        rdap.registered_at(conn, site_domain or "")
+    except Exception:  # noqa: BLE001 - a registry hiccup must not cost the lead its contacts
+        log.warning("rdap lookup failed for %s", site_domain, exc_info=True)
     if result.status == "ok" and not ex.emails and site_domain and not _known_email(conn, biz["id"]) and _accepts_mail(conn, site_domain):
         guesses = [g for g in (f"{loc}@{site_domain}" for loc in GUESS_LOCALS) if not is_suppressed(conn, ws, [("email", g)])]
 
@@ -125,5 +129,7 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
         if hiring_found is not None:  # only a successful check may also clear hiring evidence that is gone
             signals.replace_hiring(conn, ws, biz["id"], hiring_found)
+        if site_domain:
+            signals.from_domain(conn, ws, biz["id"], site_domain)  # answered from the cache warmed above
         rescore(conn, biz["id"], p)
         queue_verify(conn, ws, job.search_id, biz["id"], "site")

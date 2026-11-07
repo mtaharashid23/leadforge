@@ -12,6 +12,7 @@ import time
 from leadforge import profiles
 from leadforge.connectors.fsq import extract
 from leadforge.connectors.fsq import query as fsq
+from leadforge import signals
 from leadforge.jobs.common import after_upsert
 from leadforge.resolve.merge import upsert_business
 from leadforge.runner.context import Ctx
@@ -77,4 +78,5 @@ def fsq_area(ctx: Ctx, job: Job) -> None:
     for rec in records:
         business_id, _ = upsert_business(conn, job.workspace_id, search["id"], rec, p["country"])
         if business_id is not None:
+            signals.from_listing(conn, job.workspace_id, business_id, rec)  # opening/listing date, if published
             after_upsert(conn, job.workspace_id, search, business_id)

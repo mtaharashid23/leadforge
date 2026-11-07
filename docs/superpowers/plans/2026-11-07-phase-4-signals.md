@@ -41,7 +41,7 @@
 - [x] Extractor: JobPosting JSON-LD, careers/jobs pages (multilingual words), ATS board links → public ATS JSON (Greenhouse/Lever/Ashby/Workable) with job count + newest date; runs inside `enrich.site`; tests with fixtures.
 
 ### Task 3: Newly opened + new domain
-- [ ] FSQ `date_created`, OSM `start_date`/`opening_date`, scheduled-run first-seen → `new_listing`; RDAP lookup (cached, polite) → `new_domain`; tests.
+- [x] FSQ `date_created` (extracts re-downloaded with the column), OSM `start_date`/`opening_date`, scheduled-run first-seen → `new_listing`; RDAP lookup (rdap.org → registry, cached 180 days in `domain_registrations`) → `new_domain`; tests.
 
 ### Task 4: Public review signals
 - [ ] `Review`/`AggregateRating` JSON-LD on own site (rating, count, newest review date) → `reviews` signal feeding Need/Timing; tests.

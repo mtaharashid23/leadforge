@@ -33,10 +33,19 @@ def _isolated_overpass(monkeypatch):
     overpass.reset_cooldowns()
 
 
+@pytest.fixture(autouse=True)
+def _no_rdap_network(monkeypatch):
+    """enrich.site looks up domain registration dates; tests must never reach rdap.org."""
+    import httpx
+
+    from leadforge.enrich import rdap
+    monkeypatch.setattr(rdap, "DEFAULT_TRANSPORT", httpx.MockTransport(lambda request: httpx.Response(404)))
+
+
 @pytest.fixture
 def conn():
     c = connect()
-    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records, domain_email_profiles, overpass_cache, llm_cache RESTART IDENTITY CASCADE")
+    c.execute("TRUNCATE worker_jobs, searches, memberships, workspaces, source_records, domain_email_profiles, overpass_cache, llm_cache, domain_registrations RESTART IDENTITY CASCADE")
     yield c
     c.close()
 

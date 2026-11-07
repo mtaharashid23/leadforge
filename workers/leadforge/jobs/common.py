@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from leadforge import signals
 from leadforge.jobs.orchestrate import enqueue
 from leadforge.runner.searches import rescore
 
@@ -12,6 +13,7 @@ PRIORITY_VERIFY = 160
 def after_upsert(conn, workspace_id: int, search: dict, business_id: int) -> None:
     """Rescore, and queue a website check for any lead that has a site but was never checked —
     including leads first found by a source without a website (the key de-duplicates)."""
+    signals.from_rerun(conn, workspace_id, business_id, search)
     rescore(conn, business_id, search["params"])
     row = conn.execute("SELECT website, enrich_status, enrich_note FROM businesses WHERE id = %s", (business_id,)).fetchone()
     if row and row["website"] and (row["enrich_status"] == "pending" or row["enrich_note"] == "no website"):

@@ -73,7 +73,7 @@
       }
     },
     "osm.area": {
-      "description": "One Overpass query for the search circle and niche tags/keywords.",
+      "description": "One Overpass query for the search circle and niche tags/keywords. Records a new_listing signal from start_date/opening_date tags (under a year; a year alone is undated evidence).",
       "payload": {
         "search_id": {
           "type": "integer"
@@ -81,7 +81,7 @@
       }
     },
     "enrich.site": {
-      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores. Also opens one careers/jobs page when linked and records hiring signals (JobPosting JSON-LD, careers page text, public ATS boards: Greenhouse, Lever, Ashby, Workable) in business_signals.",
+      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores. Also opens one careers/jobs page when linked and records hiring signals (JobPosting JSON-LD, careers page text, public ATS boards: Greenhouse, Lever, Ashby, Workable) in business_signals Also looks up the domain's public RDAP registration date (cached in domain_registrations) and records new_domain when under a year old.",
       "payload": {
         "search_id": {
           "type": "integer"
@@ -147,7 +147,7 @@
       }
     },
     "fsq.area": {
-      "description": "Foursquare OS Places for the search circle from the local country extract (DuckDB). Skipped with a note when the extract is missing.",
+      "description": "Foursquare OS Places for the search circle from the local country extract (DuckDB). Skipped with a note when the extract is missing. Records a new_listing signal when Foursquare's date_created is under a year old.",
       "payload": {
         "search_id": {
           "type": "integer"

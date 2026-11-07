@@ -5,6 +5,7 @@ from __future__ import annotations
 from leadforge import profiles
 from leadforge.connectors.maps import grid
 from leadforge.connectors.osm import overpass, tags
+from leadforge import signals
 from leadforge.jobs.common import after_upsert
 from leadforge.resolve.merge import upsert_business
 from leadforge.runner.context import Ctx
@@ -35,4 +36,5 @@ def osm_area(ctx: Ctx, job: Job) -> None:
             continue
         business_id, _ = upsert_business(conn, job.workspace_id, search["id"], rec, p["country"])
         if business_id is not None:
+            signals.from_listing(conn, job.workspace_id, business_id, rec)  # opening/listing date, if published
             after_upsert(conn, job.workspace_id, search, business_id)

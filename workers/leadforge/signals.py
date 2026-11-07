@@ -4,7 +4,8 @@ created listing or a changed website. Producers call `record()`; scoring reads `
 from __future__ import annotations
 
 import json
-from datetime import datetime
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 # Kinds that say "now is a good time"; the others (reviews, closed) feed other dimensions.
@@ -63,3 +64,63 @@ def queue_decay(conn) -> int:
         (DECAY_WINDOW_DAYS,),
     ).fetchall()
     return len(rows)
+
+
+NEW_WITHIN_DAYS = 365  # a listing or domain younger than this counts as "newly opened" / "new website"
+_START = re.compile(r"^~?\s*(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
+
+
+def _recent(when: datetime | None, now: datetime) -> bool:
+    return when is not None and timedelta(0) <= now - when <= timedelta(days=NEW_WITHIN_DAYS)
+
+
+def from_listing(conn, workspace_id: int, business_id: int, rec, now: datetime | None = None) -> None:
+    """Listing/opening dates a source publishes: Foursquare date_created, OSM start_date/opening_date."""
+    now = now or datetime.now(timezone.utc)
+    extra = rec.extra or {}
+    if rec.source == "fsq" and extra.get("date_created"):
+        try:
+            when = datetime.fromisoformat(str(extra["date_created"])[:10]).replace(tzinfo=timezone.utc)
+        except ValueError:
+            return
+        if _recent(when, now):
+            record(conn, workspace_id, business_id, "new_listing", "fsq", key=f"fsq:{rec.source_id}",
+                   summary=f"Listed on Foursquare in {when.strftime('%B %Y')}", observed_at=when,
+                   evidence_url=f"https://foursquare.com/v/{rec.source_id}")
+    elif rec.source == "osm" and (m := _START.match(str(extra.get("start_date") or ""))):
+        year, month, day = int(m.group(1)), m.group(2), m.group(3)
+        url = f"https://www.openstreetmap.org/{rec.source_id}"
+        if month:
+            try:
+                when = datetime(year, int(month), int(day or 1), tzinfo=timezone.utc)
+            except ValueError:
+                return
+            if _recent(when, now):
+                record(conn, workspace_id, business_id, "new_listing", "osm", key=f"osm:{rec.source_id}",
+                       summary=f"Opened {when.strftime('%B %Y')} (OpenStreetMap)", observed_at=when, evidence_url=url)
+        elif year >= now.year - 1:  # a year alone is too vague to date: evidence only
+            record(conn, workspace_id, business_id, "new_listing", "osm", key=f"osm:{rec.source_id}",
+                   summary=f"Opened in {year} (OpenStreetMap)", observed_at=None, evidence_url=url)
+
+
+def from_rerun(conn, workspace_id: int, business_id: int, search: dict) -> None:
+    """A scheduled re-run found a business this workspace never saw before (not on the first run, where
+    everything is new)."""
+    saved = search.get("saved_search_id")
+    if not saved:
+        return
+    earlier = conn.execute("SELECT 1 FROM searches WHERE saved_search_id = %s AND id < %s LIMIT 1", (saved, search["id"])).fetchone()
+    new = conn.execute("SELECT is_new FROM search_business WHERE search_id = %s AND business_id = %s", (search["id"], business_id)).fetchone()
+    if earlier and new and new["is_new"]:
+        record(conn, workspace_id, business_id, "new_listing", "rerun", key=f"rerun:{saved}",
+               summary="New since your last scheduled run", observed_at=datetime.now(timezone.utc))
+
+
+def from_domain(conn, workspace_id: int, business_id: int, domain: str | None) -> None:
+    from leadforge.enrich import rdap
+
+    when = rdap.registered_at(conn, domain or "")
+    if _recent(when, datetime.now(timezone.utc)):
+        record(conn, workspace_id, business_id, "new_domain", "rdap", key=domain.lower(),
+               summary=f"Website domain {domain.lower()} registered {when.strftime('%B %Y')}", observed_at=when,
+               evidence_url=f"https://lookup.icann.org/en/lookup?name={domain.lower()}")

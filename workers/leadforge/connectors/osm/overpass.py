@@ -86,7 +86,8 @@ def parse(data: dict[str, Any]) -> list[SourceRecord]:
             website=_first(tags, "website", "contact:website", "url"),
             email=_first(tags, "email", "contact:email"),
             extra={"attribution": ATTRIBUTION, "osm_type": el["type"], "osm_id": el["id"],
-                   "opening_hours": tags.get("opening_hours")},
+                   "opening_hours": tags.get("opening_hours"),
+                   "start_date": tags.get("start_date") or tags.get("opening_date")},
             raw=el,
         ))
     return records
