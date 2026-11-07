@@ -177,7 +177,7 @@ def test_decay_job_rescores_leads_whose_signals_are_ageing(conn, workspace_id):
                    observed_at=datetime.now(timezone.utc) - timedelta(days=3))
     searches.rescore(conn, bid, params)
     assert conn.execute("SELECT score_breakdown->'dims'->>'timing' AS t FROM businesses WHERE id=%s", (bid,)).fetchone()["t"] == "5"
-    conn.execute("UPDATE business_signals SET observed_at = now() - interval '60 days' WHERE business_id=%s", (bid,))
+    conn.execute("UPDATE business_signals SET observed_at = now() - interval '60 days 6 hours' WHERE business_id=%s", (bid,))
     assert signals.queue_decay(conn) == 1 and signals.queue_decay(conn) == 0  # once a day
     run_once(conn, "w1")
     b = conn.execute("SELECT score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()["score_breakdown"]

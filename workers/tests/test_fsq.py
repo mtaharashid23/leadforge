@@ -7,6 +7,7 @@ import json
 import duckdb
 import pytest
 
+from leadforge.connectors.fsq import extract as extract_mod
 from leadforge.connectors.fsq import query as fsq
 from leadforge.jobs import fsq_area
 from leadforge.runner.main import run_once
@@ -18,18 +19,18 @@ def extract(tmp_path, monkeypatch):
     con = duckdb.connect()
     con.execute("""CREATE TABLE p (fsq_place_id VARCHAR, name VARCHAR, latitude DOUBLE, longitude DOUBLE, address VARCHAR,
                    locality VARCHAR, region VARCHAR, postcode VARCHAR, country VARCHAR, tel VARCHAR, website VARCHAR,
-                   email VARCHAR, fsq_category_labels VARCHAR[], date_closed DATE)""")
+                   email VARCHAR, fsq_category_labels VARCHAR[], date_closed DATE, date_created DATE)""")
     rows = [
-        ("f1", "Iron Paradise Gym", 33.6938, 73.0652, "F-7 Markaz", "Islamabad", "ICT", "44000", "PK", "+92 51 2650001", "https://ironparadise.pk", None, ["Sports and Recreation > Gym and Studio > Gym"], None),
-        ("f2", "Shape Up Fitness", 33.6950, 73.0660, None, "Islamabad", None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Fitness Studio"], None),
-        ("f3", "Closed Gym", 33.6939, 73.0653, None, None, None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Gym"], "2024-01-01"),
-        ("f4", "Far Gym", 33.80, 73.20, None, None, None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Gym"], None),
-        ("f5", "Savour Foods", 33.6940, 73.0655, None, None, None, None, "PK", None, None, None, ["Dining and Drinking > Restaurant"], None),
-        ("f6", "Pesto", 33.6941, 73.0656, None, None, None, None, "PK", None, None, None, ["Dining and Drinking > Restaurant > Italian Restaurant"], None),
-        ("f7", "Khan Motors", 33.6942, 73.0657, None, None, None, None, "PK", None, None, None, ["Business and Professional Services > Automotive Service > Automotive Repair Shop"], None),
-        ("f8", "Shield Pest Control", 33.6943, 73.0658, None, None, None, None, "PK", None, None, None, ["Business and Professional Services > Home Improvement Service > Pest Control Service"], None),
+        ("f1", "Iron Paradise Gym", 33.6938, 73.0652, "F-7 Markaz", "Islamabad", "ICT", "44000", "PK", "+92 51 2650001", "https://ironparadise.pk", None, ["Sports and Recreation > Gym and Studio > Gym"], None, None),
+        ("f2", "Shape Up Fitness", 33.6950, 73.0660, None, "Islamabad", None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Fitness Studio"], None, None),
+        ("f3", "Closed Gym", 33.6939, 73.0653, None, None, None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Gym"], "2024-01-01", None),
+        ("f4", "Far Gym", 33.80, 73.20, None, None, None, None, "PK", None, None, None, ["Sports and Recreation > Gym and Studio > Gym"], None, None),
+        ("f5", "Savour Foods", 33.6940, 73.0655, None, None, None, None, "PK", None, None, None, ["Dining and Drinking > Restaurant"], None, None),
+        ("f6", "Pesto", 33.6941, 73.0656, None, None, None, None, "PK", None, None, None, ["Dining and Drinking > Restaurant > Italian Restaurant"], None, None),
+        ("f7", "Khan Motors", 33.6942, 73.0657, None, None, None, None, "PK", None, None, None, ["Business and Professional Services > Automotive Service > Automotive Repair Shop"], None, None),
+        ("f8", "Shield Pest Control", 33.6943, 73.0658, None, None, None, None, "PK", None, None, None, ["Business and Professional Services > Home Improvement Service > Pest Control Service"], None, None),
     ]
-    con.executemany("INSERT INTO p VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    con.executemany("INSERT INTO p VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     con.execute(f"COPY p TO '{path.as_posix()}' (FORMAT PARQUET)")
     con.close()
     monkeypatch.setattr(fsq, "DATA_DIR", tmp_path)
@@ -130,3 +131,21 @@ def test_words_match_whole_words_and_trade_neutral_words_never_match_alone(extra
     recs = fsq.search("PK", 33.6938, 73.0652, 1000, ["pest control", "ac repair"])
     assert {r.source_id for r in recs} == {"f8"}
     assert {r.source_id for r in fsq.search("PK", 33.6938, 73.0652, 1000, ["gyms"])} == {"f1", "f2"}  # plural keyword still finds "Gym"
+
+
+def test_listing_date_is_kept_and_old_extracts_without_it_still_work_but_count_as_stale(extract, tmp_path):
+    """Phase 4 Task 3: 'newly opened' needs Foursquare's date_created; extracts made before it existed
+    must keep working and be refreshed."""
+    con = duckdb.connect()
+    old = tmp_path / "OM.parquet"  # an extract from before date_created was kept
+    con.execute(f"COPY (SELECT * EXCLUDE (date_created) FROM read_parquet('{extract.as_posix()}')) TO '{old.as_posix()}' (FORMAT PARQUET)")
+    new = tmp_path / "AE.parquet"
+    con.execute(f"""COPY (SELECT * REPLACE ('AE' AS country, DATE '2026-10-01' AS date_created) FROM read_parquet('{extract.as_posix()}')
+                    WHERE fsq_place_id = 'f1') TO '{new.as_posix()}' (FORMAT PARQUET)""")
+    con.close()
+
+    recs = fsq.search("OM", 33.6938, 73.0652, 1000, ["gym"])
+    assert recs and all(r.extra.get("date_created") is None for r in recs)
+    assert extract_mod.is_stale(old) and not extract_mod.is_stale(extract)
+    [r] = fsq.search("AE", 33.6938, 73.0652, 500, ["gym"])
+    assert r.extra["date_created"] == "2026-10-01"

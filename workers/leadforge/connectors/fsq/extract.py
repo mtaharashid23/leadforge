@@ -45,7 +45,12 @@ def latest_release(hf_token: str, transport: httpx.BaseTransport | None = None) 
 
 
 def is_stale(path: Path, max_age_days: int = MAX_AGE_DAYS) -> bool:
-    return not path.is_file() or (time.time() - path.stat().st_mtime) > max_age_days * 86400
+    """Missing, older than the refresh age, or made before a column LeadForge now reads (e.g. date_created)."""
+    if not path.is_file() or (time.time() - path.stat().st_mtime) > max_age_days * 86400:
+        return True
+    from leadforge.connectors.fsq.query import columns_of
+
+    return not set(COLUMNS) <= columns_of(path)
 
 
 def download(country: str, hf_token: str, release: str | None = None, *, keepalive: Callable[[], None] | None = None,

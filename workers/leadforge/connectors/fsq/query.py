@@ -12,11 +12,28 @@ from leadforge.common.terms import FILLER, is_ascii_term, word_pattern
 ATTRIBUTION = "Foursquare OS Places (Apache-2.0)"
 DATA_DIR = Path(os.environ.get("FSQ_DATA_DIR", Path(__file__).resolve().parents[3] / "data" / "fsq"))
 COLUMNS = ("fsq_place_id", "name", "latitude", "longitude", "address", "locality", "region", "postcode", "country",
-           "tel", "website", "email", "fsq_category_labels", "date_closed")
+           "tel", "website", "email", "fsq_category_labels", "date_closed", "date_created")
 
 
 def extract_path(country: str) -> Path:
     return DATA_DIR / f"{country.upper()}.parquet"
+
+
+_columns_cache: dict[tuple[str, float], set[str]] = {}
+
+
+def columns_of(path: Path) -> set[str]:
+    """Columns of a local extract (cached per file version). Extracts made before a column was added lack it."""
+    import duckdb
+
+    key = (str(path), path.stat().st_mtime)
+    if key not in _columns_cache:
+        con = duckdb.connect(database=":memory:")
+        try:
+            _columns_cache[key] = {r[0] for r in con.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]).fetchall()}
+        finally:
+            con.close()
+    return _columns_cache[key]
 
 
 def available(country: str | None) -> bool:
@@ -71,10 +88,11 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
             clauses += ["lower(name) LIKE ?", "lower(array_to_string(fsq_category_labels, ' ')) LIKE ?"]
             params += [f"%{w}%"] * 2
     match = " OR ".join(clauses)
+    have = columns_of(path)
     con = duckdb.connect(database=":memory:")
     try:
         rows = con.execute(
-            f"""SELECT {', '.join(COLUMNS)} FROM read_parquet(?)
+            f"""SELECT {', '.join(c if c in have else f'NULL AS {c}' for c in COLUMNS)} FROM read_parquet(?)
                  WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
                    AND date_closed IS NULL AND name IS NOT NULL AND ({match})""",
             params,
@@ -91,7 +109,8 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
         records.append(SourceRecord(
             source="fsq", source_id=row["fsq_place_id"], name=row["name"].strip(), categories=_labels(row["fsq_category_labels"]),
             address=address, lat=row["latitude"], lng=row["longitude"], phone_raw=row["tel"], website=row["website"],
-            email=row["email"], extra={"attribution": ATTRIBUTION}, raw=None,
+            email=row["email"], raw=None,
+            extra={"attribution": ATTRIBUTION, "date_created": str(row["date_created"]) if row["date_created"] else None},
         ))
     return records
 
