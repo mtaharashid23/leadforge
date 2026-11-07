@@ -105,6 +105,8 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
         row = dict(zip(COLUMNS, r))
         if _haversine_m(lat, lng, row["latitude"], row["longitude"]) > radius_m:
             continue
+        if sum(ch.isalpha() for ch in row["name"]) < 3:
+            continue  # user-made junk places ("F", "M h") are not businesses we can name in a lead list
         address = ", ".join(p for p in (row["address"], row["locality"], row["region"], row["postcode"]) if p) or None
         records.append(SourceRecord(
             source="fsq", source_id=row["fsq_place_id"], name=row["name"].strip(), categories=_labels(row["fsq_category_labels"]),

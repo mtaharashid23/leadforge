@@ -149,3 +149,19 @@ def test_listing_date_is_kept_and_old_extracts_without_it_still_work_but_count_a
     assert extract_mod.is_stale(old) and not extract_mod.is_stale(extract)
     [r] = fsq.search("AE", 33.6938, 73.0652, 500, ["gym"])
     assert r.extra["date_created"] == "2026-10-01"
+
+
+def test_junk_names_are_skipped(tmp_path, monkeypatch):
+    """Live (Riyadh): user-made Foursquare places named "F", "M h" became leads (and "new listing" signals)."""
+    path = tmp_path / "SA.parquet"
+    con = duckdb.connect()
+    con.execute(f"""COPY (SELECT * FROM (VALUES ('a', 'F'), ('b', 'M h'), ('c', 'كودو'), ('d', 'Ali Truck')) v(fsq_place_id, name))
+                    TO '{tmp_path.as_posix()}/names.parquet' (FORMAT PARQUET)""")
+    con.execute(f"""COPY (SELECT n.fsq_place_id, n.name, 24.69::DOUBLE AS latitude, 46.685::DOUBLE AS longitude, NULL::VARCHAR AS address,
+                    NULL::VARCHAR AS locality, NULL::VARCHAR AS region, NULL::VARCHAR AS postcode, 'SA' AS country, NULL::VARCHAR AS tel,
+                    NULL::VARCHAR AS website, NULL::VARCHAR AS email, ['Dining and Drinking > Food Truck'] AS fsq_category_labels,
+                    NULL::DATE AS date_closed, NULL::VARCHAR AS date_created FROM read_parquet('{tmp_path.as_posix()}/names.parquet') n)
+                    TO '{path.as_posix()}' (FORMAT PARQUET)""")
+    con.close()
+    monkeypatch.setattr(fsq, "DATA_DIR", tmp_path)
+    assert sorted(r.name for r in fsq.search("SA", 24.69, 46.685, 500, ["food truck"])) == ["Ali Truck", "كودو"]
