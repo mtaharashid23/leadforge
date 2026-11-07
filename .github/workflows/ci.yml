@@ -60,6 +60,8 @@ jobs:
         working-directory: workers
         run: |
           pip install -e ".[dev]"
+          # the Maps engine regression test starts a real headless Chromium (same as the worker image)
+          playwright install --with-deps chromium
           pytest -q
         env:
           TEST_DATABASE_URL: postgresql://leadforge:leadforge_dev@127.0.0.1:5433/leadforge_test
