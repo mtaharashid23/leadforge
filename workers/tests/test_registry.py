@@ -40,11 +40,16 @@ def test_pick_prefers_the_closest_registered_office_and_refuses_ties():
     assert ch.pick(LEAD, PARAMS, [town, district, same])[1:] == (same, "same postcode")
     assert ch.pick(LEAD, PARAMS, [town, district])[1:] == (district, "same postcode district")
     assert ch.pick(LEAD, PARAMS, [town])[2] == "registered office in Leeds"
-    # same name, office in another town, a dissolved twin, a different name: no match
+    # same name with the office in another town, a different name: no match
     london = item("BLOOM & WILD FLOWERS LTD", "400", "EC1A 1BB", locality="London")
-    gone = item("BLOOM & WILD FLOWERS LTD", "500", "LS1 6DT", status="dissolved")
     other = item("BLOOM & WILD EVENTS LTD", "600", "LS1 6DT")
-    assert ch.pick(LEAD, PARAMS, [london, gone, other])[0] == "no_match"
+    assert ch.pick(LEAD, PARAMS, [london, other])[0] == "no_match"
+    # a dissolved company is never the business; at the exact postcode it marks the listing as out of date
+    gone = item("BLOOM & WILD FLOWERS LTD", "500", "LS1 6DT", status="dissolved")
+    gone_district = item("BLOOM & WILD FLOWERS LTD", "510", "LS1 4AP", status="dissolved")
+    assert ch.pick(LEAD, PARAMS, [london, gone, other])[:2] == ("dissolved", gone)
+    assert ch.pick(LEAD, PARAMS, [gone, town])[:2] == ("matched", town)  # a live company wins over a dissolved one
+    assert ch.pick(LEAD, PARAMS, [gone_district])[0] == "no_match"
     # two different companies equally close: ambiguous, never a guess
     twin = item("Bloom and Wild Flowers Limited", "700", "LS17 9ZZ")
     assert ch.pick(LEAD, PARAMS, [town, twin])[0] == "ambiguous"
@@ -182,3 +187,22 @@ def test_merge_moves_the_registry_row_and_unmerge_gives_it_back(conn, workspace_
     assert conn.execute("SELECT business_id FROM business_registrations").fetchone()["business_id"] == a
     fuzzy.unmerge(conn, workspace_id, log_id)
     assert [r["business_id"] for r in conn.execute("SELECT business_id FROM business_registrations")] == [b]
+
+
+def test_a_dissolved_company_at_the_exact_postcode_is_a_closed_signal(conn, workspace_id, uk_search, monkeypatch):
+    """Live (Leeds florists): "Gt Flowers Limited" on Foursquare, same name and postcode as a dissolved company."""
+    from leadforge import signals
+    from leadforge.jobs.registry_jobs import queue_lookup
+
+    monkeypatch.setenv("COMPANIES_HOUSE_API_KEY", "k")
+    monkeypatch.setattr(ch, "DEFAULT_TRANSPORT", _api([], search=[item("BLOOM & WILD FLOWERS LTD", "500", "LS1 6DT", status="dissolved")],
+                                                       profile={"company_name": "BLOOM & WILD FLOWERS LTD", "company_status": "dissolved",
+                                                                "date_of_creation": "2012-05-01", "date_of_cessation": "2021-02-09"}))
+    bid = _lead(conn, workspace_id, uk_search["id"])
+    queue_lookup(conn, workspace_id, uk_search, bid)
+    _run_registry_jobs(conn)
+    row = conn.execute("SELECT outcome, ceased_on::text, company_status FROM business_registrations WHERE business_id = %s", (bid,)).fetchone()
+    assert (row["outcome"], row["ceased_on"], row["company_status"]) == ("dissolved", "2021-02-09", "dissolved")
+    sig = signals.for_business(conn, bid)
+    assert [(s["kind"], s["source"]) for s in sig] == [("closed", "companies_house")] and sig[0]["summary"] == (
+        "BLOOM & WILD FLOWERS LTD at this postcode was dissolved on 9 February 2021: the listing may be out of date")

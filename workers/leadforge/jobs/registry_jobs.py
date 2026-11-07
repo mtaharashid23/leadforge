@@ -64,21 +64,34 @@ def registry_lookup(ctx: Ctx, job: Job) -> None:
 
     conn.execute(
         """INSERT INTO business_registrations (workspace_id, business_id, registry, outcome, company_number, legal_name,
-                   company_status, company_type, incorporated_on, sic_codes, registered_address, match_reason, source_url,
+                   company_status, company_type, incorporated_on, ceased_on, sic_codes, registered_address, match_reason, source_url,
                    fetched_at, created_at, updated_at)
-           VALUES (%(ws)s, %(bid)s, %(reg)s, %(outcome)s, %(number)s, %(legal)s, %(status)s, %(type)s, %(inc)s, %(sic)s::jsonb,
+           VALUES (%(ws)s, %(bid)s, %(reg)s, %(outcome)s, %(number)s, %(legal)s, %(status)s, %(type)s, %(inc)s, %(ceased)s, %(sic)s::jsonb,
                    %(addr)s, %(reason)s, %(url)s, now(), now(), now())
            ON CONFLICT (business_id) DO UPDATE SET registry = EXCLUDED.registry, outcome = EXCLUDED.outcome,
                company_number = EXCLUDED.company_number, legal_name = EXCLUDED.legal_name,
                company_status = EXCLUDED.company_status, company_type = EXCLUDED.company_type,
-               incorporated_on = EXCLUDED.incorporated_on, sic_codes = EXCLUDED.sic_codes,
+               incorporated_on = EXCLUDED.incorporated_on, ceased_on = EXCLUDED.ceased_on, sic_codes = EXCLUDED.sic_codes,
                registered_address = EXCLUDED.registered_address, match_reason = EXCLUDED.match_reason,
                source_url = EXCLUDED.source_url, fetched_at = now(), updated_at = now()""",
         {"ws": job.workspace_id, "bid": biz["id"], "reg": reg.name, "outcome": found.outcome, "number": found.company_number,
-         "legal": found.legal_name, "status": found.company_status, "type": found.company_type, "inc": found.incorporated_on,
+         "legal": found.legal_name, "status": found.company_status, "type": found.company_type, "inc": found.incorporated_on, "ceased": found.ceased_on,
          "sic": json.dumps(found.sic_codes), "addr": found.registered_address, "reason": found.match_reason,
          "url": found.source_url},
     )
     if found.outcome == "matched" and found.incorporated_on:
         if signals.from_registration(conn, job.workspace_id, biz["id"], found, datetime.now(timezone.utc)):
             rescore(conn, biz["id"], p)
+    elif found.outcome == "dissolved":
+        ceased = _date(found.ceased_on)
+        signals.record(conn, job.workspace_id, biz["id"], "closed", "companies_house", key=str(found.company_number),
+                       summary=f"{found.legal_name or 'The company'} at this postcode was dissolved"
+                               + (f" on {ceased.day} {ceased:%B %Y}" if ceased else "") + ": the listing may be out of date",
+                       observed_at=ceased, evidence_url=found.source_url, data={"company_status": found.company_status})
+
+
+def _date(value: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value)).replace(tzinfo=timezone.utc) if value else None
+    except ValueError:
+        return None

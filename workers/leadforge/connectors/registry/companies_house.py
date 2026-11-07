@@ -4,7 +4,9 @@ The key is the HTTP Basic user name with an empty password. Limit: 600 requests 
 so calls are spaced at least MIN_INTERVAL apart and a 429 defers the job. A lead is tied to a company
 only when the names are the same once legal suffixes are dropped AND the registered office is at the
 lead's postcode, in its postcode district, or in its town; two equally good companies are left
-unmatched (precision first). Dissolved companies are never matched. SIC descriptions: Companies House
+unmatched (precision first). A dissolved company is never matched as the business; only when no live
+company fits and exactly one dissolved company has the same name at the lead's exact postcode is the
+lead marked "dissolved" (its listing is probably out of date). SIC descriptions: Companies House
 api-enumerations (sic_codes.json)."""
 
 from __future__ import annotations
@@ -97,16 +99,21 @@ def pick(business: dict, params: dict, items: list) -> tuple[str, dict | None, s
     if not want or max(len(w) for w in want) < 3:
         return "no_match", None, None
     lead_pc, towns = postcode(business.get("address")), _towns(business, params)
-    scored = []
+    scored, gone = [], []
     for it in items:
-        if not isinstance(it, dict) or str(it.get("company_status") or "").lower() in _GONE:
-            continue
-        if norm_name(it.get("title")) != want:
+        if not isinstance(it, dict) or norm_name(it.get("title")) != want:
             continue
         c = _closeness(it, lead_pc, towns)
-        if c:
+        if not c:
+            continue
+        if str(it.get("company_status") or "").lower() in _GONE:
+            if c[0] == 3:  # same name at the lead's exact postcode
+                gone.append(it)
+        else:
             scored.append((c[0], c[1], it))
     if not scored:
+        if len({g.get("company_number") for g in gone}) == 1:
+            return "dissolved", gone[0], "same postcode"
         return "no_match", None, None
     best = max(s[0] for s in scored)
     top = [s for s in scored if s[0] == best]
@@ -146,14 +153,14 @@ class CompaniesHouse:
         found = self._get("/search/companies", {"q": business["name"][:160], "items_per_page": SEARCH_SIZE}) or {}
         items = found.get("items") if isinstance(found.get("items"), list) else []
         outcome, item, reason = pick(business, params, items)
-        if outcome != "matched":
+        if outcome not in ("matched", "dissolved"):
             return Lookup(outcome=outcome)
         number = str(item["company_number"])
         profile = self._get(f"/company/{number}") or {}
         labels = _sic_labels()
         sic = [{"code": str(s), "label": labels.get(str(s))} for s in profile.get("sic_codes") or [] if str(s).strip()]
         return Lookup(
-            outcome="matched", company_number=number,
+            outcome=outcome, company_number=number, ceased_on=profile.get("date_of_cessation") or item.get("date_of_cessation"),
             legal_name=str(profile.get("company_name") or item.get("title") or "")[:255] or None,
             company_status=str(profile.get("company_status") or item.get("company_status") or "")[:32] or None,
             company_type=str(profile.get("type") or item.get("company_type") or "")[:64] or None,

@@ -49,7 +49,8 @@ def test_search_matches_name_or_category_inside_circle_open_only(extract):
 def test_phrase_keywords_match_on_their_distinctive_words(extract):
     assert fsq.match_words(["beauty salon", "Fitness Center"]) == ["beauty salon", "beauty", "salon", "fitness center", "fitness"]
     recs = fsq.search("PK", 33.6938, 73.0652, 1000, ["fitness center"])
-    assert {r.source_id for r in recs} == {"f2"}  # "Shape Up Fitness": the phrase is absent, the word matches
+    assert {r.source_id for r in recs} == {"f1", "f2"}  # "Shape Up Fitness": the word matches; "Gym" category: a known synonym
+    assert "sport" not in fsq.category_words(["fitness center"])  # synonym phrases are never split into words
 
 
 def test_fsq_job_upserts_and_missing_extract_leaves_a_note(conn, workspace_id, extract):
@@ -165,3 +166,20 @@ def test_junk_names_are_skipped(tmp_path, monkeypatch):
     con.close()
     monkeypatch.setattr(fsq, "DATA_DIR", tmp_path)
     assert sorted(r.name for r in fsq.search("SA", 24.69, 46.685, 500, ["food truck"])) == ["Ali Truck", "كودو"]
+
+
+def test_trade_synonyms_match_categories_but_never_names(tmp_path):
+    """Live (Leeds florists): Foursquare files florists under "Flower Store", so "florist" found 1 of 25."""
+    path = tmp_path / "GB.parquet"
+    con = duckdb.connect()
+    con.execute(f"""COPY (SELECT * FROM (VALUES ('a', 'Dotties', 'Retail > Flower Store'), ('b', 'Sarah''s Florists', 'Retail > Gift Store'),
+                    ('c', 'Flowers Bar', 'Dining and Drinking > Bar'), ('d', 'Petal Cafe', 'Dining and Drinking > Cafe')) v(fsq_place_id, name, cat))
+                    TO '{tmp_path.as_posix()}/rows.parquet' (FORMAT PARQUET)""")
+    con.execute(f"""COPY (SELECT r.fsq_place_id, r.name, 53.797::DOUBLE AS latitude, -1.543::DOUBLE AS longitude, NULL::VARCHAR AS address,
+                    NULL::VARCHAR AS locality, NULL::VARCHAR AS region, NULL::VARCHAR AS postcode, 'GB' AS country, NULL::VARCHAR AS tel,
+                    NULL::VARCHAR AS website, NULL::VARCHAR AS email, [r.cat] AS fsq_category_labels,
+                    NULL::DATE AS date_closed, NULL::VARCHAR AS date_created FROM read_parquet('{tmp_path.as_posix()}/rows.parquet') r)
+                    TO '{path.as_posix()}' (FORMAT PARQUET)""")
+    con.close()
+    assert "flowers" in fsq.category_words(["Florist"])  # matches "Flower Store" (singular or plural)
+    assert sorted(r.name for r in fsq.search("GB", 53.797, -1.543, 500, ["florist"], path=path)) == ["Dotties", "Sarah's Florists"]

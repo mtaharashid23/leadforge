@@ -255,7 +255,7 @@
       }
     },
     "registry.lookup": {
-      "description": "Tie one lead to its public company registry entry (UK: Companies House, only when COMPANIES_HOUSE_API_KEY is set). Matched only when the names are equal without legal suffixes AND the registered office is at the lead's postcode, postcode district or town; ties stay unmatched, dissolved companies never match. Writes business_registrations (matched/no_match/ambiguous, kept 90 days) and a 'new_company' signal when incorporated within 365 days. HTTP 429 defers 5 minutes; a refused key leaves progress.registry_note.",
+      "description": "Tie one lead to its public company registry entry (UK: Companies House, only when COMPANIES_HOUSE_API_KEY is set). Matched only when the names are equal without legal suffixes AND the registered office is at the lead's postcode, postcode district or town; ties stay unmatched; a dissolved company never matches, but one dissolved company with the same name at the exact postcode (and no live one) gives outcome 'dissolved' and a 'closed' signal. Writes business_registrations (matched/dissolved/no_match/ambiguous, kept 90 days) and a 'new_company' signal when incorporated within 365 days. HTTP 429 defers 5 minutes; a refused key leaves progress.registry_note.",
       "payload": {
         "search_id": {
           "type": "integer"

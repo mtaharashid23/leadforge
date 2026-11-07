@@ -66,8 +66,25 @@ def match_words(keywords: list[str]) -> list[str]:
     return out
 
 
+def category_words(keywords: list[str]) -> list[str]:
+    """Trade synonyms from the multilingual preset table, for matching Foursquare categories only: "florist"
+    -> "flowers", "flower shop"... so "Retail > Flower Store" is found (live: Leeds florists, 1 of 25)."""
+    from leadforge.connectors.osm import tags
+
+    out: list[str] = []
+    for k in keywords:
+        key = tags.preset_for(k or "")
+        # whole phrases only: split words would let "salle de sport" match every "Sports and Recreation" place
+        for w in [key, *tags.SYNONYMS.get(key, [])] if key else []:
+            w = " ".join(w.lower().split())
+            if len(w) >= 3 and w not in FILLER and w not in out:
+                out.append(w)
+    return out
+
+
 def search(country: str, lat: float, lng: float, radius_m: float, keywords: list[str], path: Path | None = None) -> list[SourceRecord]:
-    """Open places inside the circle whose name or category matches any keyword."""
+    """Open places inside the circle whose name or category matches any keyword, or whose category matches a
+    known synonym of one (synonyms never match names: "Flowers Bar" is not a florist)."""
     import duckdb  # imported lazily so the rest of the worker does not need it loaded
 
     path = path or extract_path(country)
@@ -76,6 +93,7 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
     words = match_words(keywords)
     if not words:
         return []
+    cat_only = [w for w in category_words(keywords) if w not in words]
     # Whole words (so "pest" never matches "Pesto"); scripts without ASCII word boundaries use a plain
     # substring match, which is right for them (no "word inside a longer word" problem at this length).
     clauses: list[str] = []
@@ -87,6 +105,13 @@ def search(country: str, lat: float, lng: float, radius_m: float, keywords: list
         else:
             clauses += ["lower(name) LIKE ?", "lower(array_to_string(fsq_category_labels, ' ')) LIKE ?"]
             params += [f"%{w}%"] * 2
+    for w in cat_only:
+        if is_ascii_term(w):
+            clauses.append("regexp_matches(lower(array_to_string(fsq_category_labels, ' ')), ?)")
+            params.append(word_pattern(w))
+        else:
+            clauses.append("lower(array_to_string(fsq_category_labels, ' ')) LIKE ?")
+            params.append(f"%{w}%")
     match = " OR ".join(clauses)
     have = columns_of(path)
     con = duckdb.connect(database=":memory:")

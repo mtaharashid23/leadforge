@@ -81,6 +81,10 @@ class LeadApiTest extends TestCase
             ->assertJsonPath('data.registration.company_number', '12345678')->assertJsonPath('data.registration.incorporated_on', '2026-09-28')
             ->assertJsonPath('data.registration.sic_codes.0.code', '47760');
         $api->getJson("/api/v1/leads/{$unmatched->id}")->assertOk()->assertJsonPath('data.registration', null);
+        DB::table('business_registrations')->where('business_id', $unmatched->id)->update(['outcome' => 'dissolved', 'company_number' => '87654321',
+            'company_status' => 'dissolved', 'ceased_on' => '2021-02-09']);
+        $api->getJson("/api/v1/leads/{$unmatched->id}")->assertJsonPath('data.registration.outcome', 'dissolved')
+            ->assertJsonPath('data.registration.ceased_on', '2021-02-09');
         $this->assertArrayNotHasKey('registration', $api->getJson("/api/v1/searches/{$search->id}/leads")->json('data.0'));
     }
 

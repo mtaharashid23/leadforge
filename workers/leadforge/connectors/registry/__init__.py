@@ -10,12 +10,13 @@ from typing import Protocol
 
 @dataclass
 class Lookup:
-    outcome: str                      # matched, no_match, ambiguous
+    outcome: str                      # matched, dissolved, no_match, ambiguous
     company_number: str | None = None
     legal_name: str | None = None
     company_status: str | None = None
     company_type: str | None = None
     incorporated_on: str | None = None  # ISO date
+    ceased_on: str | None = None        # ISO date, dissolved companies only
     sic_codes: list[dict] = field(default_factory=list)  # [{code, label}]
     registered_address: str | None = None
     match_reason: str | None = None

@@ -56,10 +56,10 @@ class LeadResource extends JsonResource
                 'kind' => $s->kind, 'source' => $s->source, 'summary' => $s->summary, 'evidence_url' => $s->evidence_url,
                 'observed_at' => $s->observed_at?->toIso8601String(), 'detected_at' => $s->detected_at?->toIso8601String(), 'data' => $s->data,
             ])->values()),
-            'registration' => $this->when($request->routeIs('leads.show') && $this->relationLoaded('registration'), fn () => $this->registration?->outcome === 'matched' ? [
-                'registry' => $this->registration->registry, 'company_number' => $this->registration->company_number,
+            'registration' => $this->when($request->routeIs('leads.show') && $this->relationLoaded('registration'), fn () => in_array($this->registration?->outcome, ['matched', 'dissolved'], true) ? [
+                'outcome' => $this->registration->outcome, 'registry' => $this->registration->registry, 'company_number' => $this->registration->company_number,
                 'legal_name' => $this->registration->legal_name, 'company_status' => $this->registration->company_status,
-                'company_type' => $this->registration->company_type, 'incorporated_on' => $this->registration->incorporated_on?->toDateString(),
+                'company_type' => $this->registration->company_type, 'incorporated_on' => $this->registration->incorporated_on?->toDateString(), 'ceased_on' => $this->registration->ceased_on?->toDateString(),
                 'sic_codes' => $this->registration->sic_codes ?? [], 'registered_address' => $this->registration->registered_address,
                 'match_reason' => $this->registration->match_reason, 'source_url' => $this->registration->source_url,
                 'fetched_at' => $this->registration->fetched_at?->toIso8601String(),

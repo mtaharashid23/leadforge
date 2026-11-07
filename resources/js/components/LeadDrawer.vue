@@ -143,17 +143,20 @@ const signalWhen = (iso) => {
 };
 // Companies House wording (api-enumerations); anything in trouble is shown in red, unknown wording as-is.
 const COMPANY_STATUS = {
-    active: 'Active', liquidation: 'In liquidation', administration: 'In administration', receivership: 'Receiver appointed',
+    active: 'Active', dissolved: 'Dissolved', liquidation: 'In liquidation', administration: 'In administration', receivership: 'Receiver appointed',
     'voluntary-arrangement': 'Voluntary arrangement', 'insolvency-proceedings': 'Insolvency proceedings', open: 'Open', registered: 'Registered',
 };
 const companyStatus = (s) => COMPANY_STATUS[s] ?? (s ? s.replace(/-/g, ' ') : 'Unknown');
-const companyTrouble = (s) => ['liquidation', 'administration', 'receivership', 'voluntary-arrangement', 'insolvency-proceedings'].includes(s);
+const companyTrouble = (s) => ['dissolved', 'liquidation', 'administration', 'receivership', 'voluntary-arrangement', 'insolvency-proceedings'].includes(s);
 const MATCH_REASON = { 'same postcode': 'registered office at the same postcode', 'same postcode district': 'registered office in the same postcode district' };
 // Evidence links come from crawled sites: only ever render http(s) as a link (never javascript: etc.).
 const isWebLink = (url) => typeof url === 'string' && /^https?:\/\//i.test(url);
+// Well-known public registries get their name instead of a long host.
+const KNOWN_HOSTS = { 'find-and-update.company-information.service.gov.uk': 'Companies House', 'lookup.icann.org': 'ICANN lookup' };
 const signalHost = (url) => {
     try {
-        return new URL(url).hostname.replace(/^www\./, '');
+        const host = new URL(url).hostname.replace(/^www\./, '');
+        return KNOWN_HOSTS[host] ?? host;
     } catch {
         return '';
     }
@@ -276,8 +279,11 @@ async function run(action) {
                     <div v-if="lead.registration" class="space-y-2">
                         <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">Company registry</h3>
                         <div class="space-y-3 rounded-2xl px-4 py-3.5 ring-1 ring-black/5 dark:ring-white/[0.07]">
+                            <p v-if="lead.registration.outcome === 'dissolved'" class="rounded-xl bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-700 dark:text-red-300" role="note">
+                                A company with this exact name at this postcode was dissolved{{ lead.registration.ceased_on ? ` on ${date(lead.registration.ceased_on)}` : '' }}. The listing may be out of date: check the business still trades before contacting it.
+                            </p>
                             <div class="flex items-start gap-3">
-                                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" :class="lead.registration.outcome === 'dissolved' ? 'bg-red-500/12 text-red-700 dark:text-red-300' : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'">
                                     <PhBuildings :size="15" weight="bold" aria-hidden="true" />
                                 </span>
                                 <div class="min-w-0 flex-1">
