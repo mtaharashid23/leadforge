@@ -39,7 +39,7 @@ const BAND = {
 };
 const TIER_COLOR = { strong: '#d9622c', promising: '#e8925a', plausible: '#a1a1aa', low: '#6b6b74' };
 const summary = computed(() => data.value?.summary ?? null);
-const SOURCE = { maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare' };
+const SOURCE = { maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare', commoncrawl: 'Common Crawl' };
 
 function square(c) {
     const dLat = c.size_m / 2 / 111320;

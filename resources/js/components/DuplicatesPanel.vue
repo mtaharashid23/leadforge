@@ -24,7 +24,7 @@ const error = ref('');
 const busy = ref({}); // id -> 'merge' | 'reject' | 'undo'
 const showAll = ref(false);
 
-const SOURCE = { google_maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare' };
+const SOURCE = { google_maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare', commoncrawl: 'Common Crawl' };
 const CONFLICT = {
     google_maps: 'Two separate Google listings',
     osm: 'Two separate OpenStreetMap entries',

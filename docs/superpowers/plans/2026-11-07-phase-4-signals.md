@@ -50,7 +50,7 @@
 - [x] Site fingerprint stored per crawl; weekly re-check of pipeline leads as unlinked `enrich.site` jobs (worker loop, 5/min, lowest priority); diff → `site_changed` signal (rebuilt, retitled, new contacts, fixed problems, offline after two failures, back online) + bell notification that opens the lead. `closed` is not claimed: no source here states it reliably.
 
 ### Task 6: LeadForge Index — Common Crawl discovery + Shopify footprint
-- [ ] Connector `commoncrawl`: columnar index via DuckDB `httpfs` (TLD + host/path keywords), size estimate first; candidate domains crawled and kept only when their address/phone matches the search area; `*.myshopify.com` + Shopify tech as a footprint filter; source toggle "Common Crawl (slower)"; tests with a local parquet fixture; live check.
+- [x] Connector `commoncrawl`: latest crawl's columnar index, file row-group SURT ranges mapped once per crawl (~27 s, `data/cc`), a country TLD reads only its row groups (US/.com not supported: ~45% of the index); ≤30 candidate domains (niche word in the domain first, simple stems); `cc.site` crawls each and adds it only when its map location (+1 km), structured address or landline area code places it in the searched place (country name excluded); names from structured data / og:site_name / non-generic title / domain; source toggle; 1 GB read guard. Shopify footprint = `platform` lead filter on detected tech + chip. Live (Karachi furniture): 30 candidates → 4 Karachi businesses (city-level, not mapped).
 
 ### Task 7: Registry plugins
 - [ ] `Registry` interface + Companies House (UK, user's free key, flag) for legal name, status, SIC, incorporation date (`new_company` signal); off without a key.

@@ -1,5 +1,5 @@
 <script setup>
-import { PhCrown, PhDownloadSimple, PhLightning, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPaperPlaneTilt, PhPhone, PhSealCheck, PhSparkle, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
+import { PhCrown, PhDownloadSimple, PhLightning, PhShoppingBag, PhEnvelopeSimple, PhGlobe, PhMagnifyingGlass, PhPaperPlaneTilt, PhPhone, PhSealCheck, PhSparkle, PhStar, PhWhatsappLogo } from '@phosphor-icons/vue';
 import { useToast } from 'primevue/usetoast';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
@@ -48,7 +48,7 @@ const error = ref('');
 const openId = ref(null);
 
 const BOOLS = ['has_email', 'deliverable_email', 'has_phone', 'verified_phone', 'has_whatsapp', 'has_website'];
-const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), new_only: false, has_signal: false, min_rating: false, top_tier: false, q: '', sort: '-score' });
+const filters = reactive({ ...Object.fromEntries(BOOLS.map((k) => [k, false])), new_only: false, has_signal: false, shopify: false, min_rating: false, top_tier: false, q: '', sort: '-score' });
 const SORTS = [
     { label: 'Best score', value: '-score' },
     { label: 'Highest rated', value: '-rating' },
@@ -58,6 +58,7 @@ const SORTS = [
 const chips = [
     { key: 'top_tier', label: 'Top leads', icon: PhCrown },
     { key: 'has_signal', label: 'Buying signal', icon: PhLightning },
+    { key: 'shopify', label: 'Shopify store', icon: PhShoppingBag },
     { key: 'has_email', label: 'Email', icon: PhEnvelopeSimple },
     { key: 'deliverable_email', label: 'Deliverable email', icon: PhSealCheck },
     { key: 'has_phone', label: 'Phone', icon: PhPhone },
@@ -74,6 +75,7 @@ const params = computed(() => {
     if (filters.top_tier) p.tier = ['strong', 'promising'];
     if (filters.new_only) p.new_only = 1;
     if (filters.has_signal) p.signal = 'any';
+    if (filters.shopify) p.platform = 'shopify';
     if (filters.q.trim()) p.q = filters.q.trim();
     return p;
 });
@@ -109,7 +111,7 @@ watch(() => filters.q, () => {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => ((page.value = 1), load()), 350);
 });
-watch(() => [filters.sort, filters.min_rating, filters.top_tier, filters.new_only, filters.has_signal, ...BOOLS.map((k) => filters[k])], () => {
+watch(() => [filters.sort, filters.min_rating, filters.top_tier, filters.new_only, filters.has_signal, filters.shopify, ...BOOLS.map((k) => filters[k])], () => {
     page.value = 1;
     load();
 });

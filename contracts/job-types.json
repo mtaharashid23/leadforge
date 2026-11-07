@@ -234,6 +234,25 @@
     "signals.decay": {
       "description": "Once a day per workspace (queued by the worker loop, idempotency key per date): rescore leads with a buying signal from the last 130 days so Timing steps down as signals age.",
       "payload": {}
+    },
+    "cc.area": {
+      "description": "Common Crawl discovery for one search (sources includes 'commoncrawl'): country TLD (not US) row groups of the latest crawl's columnar index (file ranges cached once per crawl in data/cc) \u2192 up to 30 candidate domains whose host or page path carries a niche word \u2192 one cc.site job each. Skipped with progress.cc_note when the read would exceed 1 GB.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "cc.site": {
+      "description": "Crawl one candidate domain (robots-aware) and add it as a 'commoncrawl' source record only when the site places the business in the searched area: structured-data map location inside the circle (+1 km), an address naming the place, or a phone whose area code is the searched city. Domains the workspace already has are skipped.",
+      "payload": {
+        "search_id": {
+          "type": "integer"
+        },
+        "domain": {
+          "type": "string"
+        }
+      }
     }
   }
 }

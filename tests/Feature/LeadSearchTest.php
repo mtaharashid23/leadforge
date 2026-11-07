@@ -37,6 +37,14 @@ class LeadSearchTest extends TestCase
         $this->assertSame(['search_id' => $res->json('data.id')], $job->payload);
     }
 
+    public function test_every_accepted_source_survives_normalisation(): void
+    {
+        // Live (Phase 4): "commoncrawl" passed validation but normalise() dropped it, so the search ran with no source.
+        $user = $this->makeUser('member');
+        $res = $this->actingAs($user)->spa()->postJson('/api/v1/searches', $this->payload(['sources' => ['maps', 'osm', 'fsq', 'commoncrawl']]))->assertCreated();
+        $res->assertJsonPath('data.params.sources', ['maps', 'osm', 'fsq', 'commoncrawl']);
+    }
+
     public function test_leads_search_validation(): void
     {
         $user = $this->makeUser('member');

@@ -11,6 +11,9 @@ use InvalidArgumentException;
 
 class CreateSearch
 {
+    /** Lead sources a search may use; the request rule and the normaliser both read this list. */
+    public const SOURCES = ['maps', 'osm', 'fsq', 'commoncrawl'];
+
     /** search type (API) → first worker job type (contracts/job-types.json) */
     private const FIRST_JOB = [
         'demo' => 'demo.count',
@@ -79,7 +82,7 @@ class CreateSearch
             'radius_km' => (float) $p['radius_km'],
             'country' => strtoupper($p['country']),
             'place_label' => $p['place_label'] ?? null,
-            'sources' => array_values(array_intersect(['maps', 'osm', 'fsq'], $p['sources'])),
+            'sources' => array_values(array_intersect(self::SOURCES, $p['sources'])),
             'profile' => $profile?->snapshot(),
         ];
     }

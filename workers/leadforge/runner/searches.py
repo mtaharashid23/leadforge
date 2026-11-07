@@ -13,7 +13,7 @@ from leadforge.scoring import learn
 from leadforge.scoring.score import MODEL_VERSION, TIERS, score
 from leadforge.verify import phone
 
-DISCOVERY_TYPES = ("search.orchestrate", "maps.cell", "osm.area", "fsq.area")
+DISCOVERY_TYPES = ("search.orchestrate", "maps.cell", "osm.area", "fsq.area", "cc.area", "cc.site")
 ENRICH_TYPES = ("enrich.site", "enrich.verify")
 
 

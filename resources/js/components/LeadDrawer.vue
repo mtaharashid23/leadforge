@@ -46,7 +46,7 @@ watch(() => props.leadId, async (id) => {
 
 const byKind = (kind) => (lead.value?.contacts ?? []).filter((c) => c.kind === kind);
 const socialIcon = { facebook: PhFacebookLogo, instagram: PhInstagramLogo, linkedin: PhLinkedinLogo };
-const sourceLabel = { google_maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare', website: 'Website', guess: 'Guessed', verifier: 'Verifier' };
+const sourceLabel = { google_maps: 'Google Maps', osm: 'OpenStreetMap', fsq: 'Foursquare', commoncrawl: 'Common Crawl', website: 'Website', guess: 'Guessed', verifier: 'Verifier' };
 const seenIn = (c) => (c.seen_in?.length ? c.seen_in : [c.source]).map((s) => sourceLabel[s] ?? s).join(' + ');
 
 const DIMS = [

@@ -14,6 +14,9 @@ final class LeadQuery
 
     public const TIERS = ['strong', 'promising', 'plausible', 'low'];
 
+    /** Website platforms the tech detector names (Shopify footprint, spec §4.2), query value => detector name. */
+    public const PLATFORMS = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'wordpress' => 'WordPress', 'wix' => 'Wix'];
+
     /** Email verdicts we treat as "send-worthy" (spec §8). */
     public const DELIVERABLE = ['valid', 'valid_soft', 'likely_valid'];
 
@@ -56,6 +59,9 @@ final class LeadQuery
         if (! empty($f['has_whatsapp'])) {
             $q->whereExists(fn ($s) => $s->from('business_contacts')->whereColumn('business_id', 'businesses.id')->where('kind', 'whatsapp'));
         }
+        if (! empty($f['platform'])) {
+            $q->whereRaw('businesses.tech @> ?::jsonb', [json_encode([['name' => self::PLATFORMS[$f['platform']]]])]);
+        }
         if (! empty($f['signal'])) {
             $q->whereExists(fn ($s) => $s->from('business_signals')->whereColumn('business_id', 'businesses.id')
                 ->when($f['signal'] !== 'any', fn ($k) => $k->where('kind', $f['signal'])));
@@ -91,6 +97,7 @@ final class LeadQuery
             'tier.*' => ['string', 'in:'.implode(',', self::TIERS)],
             'include_suppressed' => ['sometimes', 'boolean'],
             'min_rating' => ['sometimes', 'numeric', 'min:0', 'max:5'],
+            'platform' => ['sometimes', 'string', 'in:'.implode(',', array_keys(self::PLATFORMS))],
             'signal' => ['sometimes', 'string', 'in:any,'.implode(',', \App\Models\BusinessSignal::KINDS)],
             'q' => ['sometimes', 'string', 'max:100'],
             'sort' => ['sometimes', 'in:'.implode(',', self::SORTS)],

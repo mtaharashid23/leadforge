@@ -1,7 +1,7 @@
 <script setup>
-import { PhArrowLeft, PhArrowUpRight, PhGoogleLogo, PhMapPin, PhMapTrifold, PhPencilSimple, PhWarningCircle, PhX } from '@phosphor-icons/vue';
+import { PhArrowLeft, PhArrowUpRight, PhGlobeHemisphereWest, PhGoogleLogo, PhMapPin, PhMapTrifold, PhPencilSimple, PhWarningCircle, PhX } from '@phosphor-icons/vue';
 import { useToast } from 'primevue/usetoast';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { fieldErrors, http } from '../api/http';
 import AreaPicker from '../components/AreaPicker.vue';
@@ -60,6 +60,7 @@ function applyProfile(p) {
     form.profile_id = p.id;
     form.keywords = p.keywords.slice(0, 5);
 }
+watch(() => form.country, (c) => c === 'US' && (form.sources = form.sources.filter((x) => x !== 'commoncrawl')));
 function toggleSource(s) {
     form.sources = form.sources.includes(s) ? form.sources.filter((x) => x !== s) : [...form.sources, s];
 }
@@ -197,6 +198,14 @@ const firstError = computed(() => Object.values(errors.value)[0] ?? '');
                             <button type="button" class="chip-toggle" :aria-pressed="form.sources.includes('maps')" @click="toggleSource('maps')"><PhGoogleLogo :size="15" weight="light" /> Google Maps</button>
                             <button type="button" class="chip-toggle" :aria-pressed="form.sources.includes('osm')" @click="toggleSource('osm')"><PhMapTrifold :size="15" weight="light" /> OpenStreetMap</button>
                             <button type="button" class="chip-toggle" :aria-pressed="form.sources.includes('fsq')" title="Foursquare open places, used when its country data has been downloaded" @click="toggleSource('fsq')"><PhMapPin :size="15" weight="light" /> Foursquare</button>
+                            <button
+                                type="button"
+                                class="chip-toggle disabled:cursor-not-allowed disabled:opacity-50"
+                                :aria-pressed="form.sources.includes('commoncrawl')"
+                                :disabled="form.country === 'US'"
+                                :title="form.country === 'US' ? 'Common Crawl finds sites on country domains (.pk, .ae, .co.uk…); US businesses use .com, too large to search this way' : 'Business websites from the public Common Crawl index, checked by our own crawl. Slower: adds a few minutes.'"
+                                @click="toggleSource('commoncrawl')"
+                            ><PhGlobeHemisphereWest :size="15" weight="light" /> Common Crawl</button>
                         </div>
                     </div>
 

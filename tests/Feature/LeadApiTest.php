@@ -60,6 +60,19 @@ class LeadApiTest extends TestCase
         $this->assertSame($quiet->id, $quiet->id);
     }
 
+    public function test_platform_filter_finds_shopify_stores(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $this->makeBusiness($search, ['name' => 'Shop Co', 'tech' => [['name' => 'Shopify', 'category' => 'ecommerce']]]);
+        $this->makeBusiness($search, ['name' => 'WP Co', 'tech' => [['name' => 'WordPress', 'category' => 'cms']]]);
+        $api = $this->actingAs($owner)->spa();
+
+        $api->getJson("/api/v1/searches/{$search->id}/leads?platform=shopify")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Shop Co');
+        $api->getJson("/api/v1/searches/{$search->id}/leads?platform=wordpress")->assertJsonPath('data.0.name', 'WP Co');
+        $api->getJson("/api/v1/searches/{$search->id}/leads?platform=drupal")->assertStatus(422);
+    }
+
     public function test_leads_are_tenant_scoped(): void
     {
         $owner = $this->makeUser('owner');

@@ -48,7 +48,7 @@ function feature(f) {
     return {
         cat: `category “${v}”`, site: v === 'none' ? 'no website' : 'has a website', tech: `built with ${v}`, booking: v === 'yes' ? 'online booking' : 'no online booking',
         rating: { none: 'no rating', low: 'rating under 3.5', mid: 'rating 3.5–4.2', high: 'rating 4.3+' }[v] ?? v,
-        src: { google_maps: 'found on Google Maps', osm: 'found on OpenStreetMap', fsq: 'found on Foursquare' }[v] ?? v, email: 'deliverable email',
+        src: { google_maps: 'found on Google Maps', osm: 'found on OpenStreetMap', fsq: 'found on Foursquare', commoncrawl: 'found via Common Crawl' }[v] ?? v, email: 'deliverable email',
     }[k] ?? f;
 }
 
