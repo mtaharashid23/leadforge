@@ -81,13 +81,17 @@
       }
     },
     "enrich.site": {
-      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores. Also opens one careers/jobs page when linked and records hiring signals (JobPosting JSON-LD, careers page text, public ATS boards: Greenhouse, Lever, Ashby, Workable) in business_signals Also looks up the domain's public RDAP registration date (cached in domain_registrations) and records new_domain when under a year old. Also records the site's own AggregateRating/Review JSON-LD as a 'reviews' signal (replaced every crawl).",
+      "description": "Crawls a business website for emails, phones, WhatsApp links and socials, then rescores. Also opens one careers/jobs page when linked and records hiring signals (JobPosting JSON-LD, careers page text, public ATS boards: Greenhouse, Lever, Ashby, Workable) in business_signals Also looks up the domain's public RDAP registration date (cached in domain_registrations) and records new_domain when under a year old. Also records the site's own AggregateRating/Review JSON-LD as a 'reviews' signal (replaced every crawl). Compares a site fingerprint with the previous crawl and records site_changed. Weekly watch re-checks of pipeline leads use this job with search_id NULL and payload {search_id (params only), business_id, watch: true}.",
       "payload": {
         "search_id": {
           "type": "integer"
         },
         "business_id": {
           "type": "integer"
+        },
+        "watch": {
+          "type": "boolean",
+          "optional": true
         }
       }
     },

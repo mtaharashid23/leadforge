@@ -47,7 +47,7 @@
 - [x] `Review`/`AggregateRating` JSON-LD on own site (rating normalised to 5, count, newest review date) → `reviews` signal (evidence; not Timing); the published count fills Size only when no independent source has a count; replaced on every crawl; tests. Live sample: 1 of 12 Austin sites publishes it.
 
 ### Task 5: Change monitoring
-- [ ] Site fingerprint stored per crawl; weekly `watch.recrawl` for pipeline leads (worker loop, polite); diff → `site_changed`/`closed` signals + notification; UI "What changed" in drawer; tests.
+- [x] Site fingerprint stored per crawl; weekly re-check of pipeline leads as unlinked `enrich.site` jobs (worker loop, 5/min, lowest priority); diff → `site_changed` signal (rebuilt, retitled, new contacts, fixed problems, offline after two failures, back online) + bell notification that opens the lead. `closed` is not claimed: no source here states it reliably.
 
 ### Task 6: LeadForge Index — Common Crawl discovery + Shopify footprint
 - [ ] Connector `commoncrawl`: columnar index via DuckDB `httpfs` (TLD + host/path keywords), size estimate first; candidate domains crawled and kept only when their address/phone matches the search area; `*.myshopify.com` + Shopify tech as a footprint filter; source toggle "Common Crawl (slower)"; tests with a local parquet fixture; live check.
