@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from leadforge import signals
-from leadforge.enrich import audit, hiring, rdap, tech
+from leadforge.enrich import audit, hiring, rdap, reviews, tech
 from leadforge.enrich.crawl import crawl_site
 from leadforge.jobs.common import queue_verify
 from leadforge.resolve import normalize
@@ -131,5 +131,7 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
             signals.replace_hiring(conn, ws, biz["id"], hiring_found)
         if site_domain:
             signals.from_domain(conn, ws, biz["id"], site_domain)  # answered from the cache warmed above
+        if result.status == "ok":
+            signals.replace_site_reviews(conn, ws, biz["id"], reviews.from_jsonld(ex.jsonld, src_url))
         rescore(conn, biz["id"], p)
         queue_verify(conn, ws, job.search_id, biz["id"], "site")

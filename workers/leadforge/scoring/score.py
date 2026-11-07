@@ -123,10 +123,17 @@ def _reach(biz: dict, contacts: list[dict]) -> tuple[int, str]:
     return value, reason
 
 
-def _size(biz: dict) -> tuple[int | None, str]:
+def _size_from(reviews: int) -> int:
+    return 5 if reviews >= 100 else 4 if reviews >= 50 else 3 if reviews >= 10 else 2 if reviews >= 1 else 1
+
+
+def _size(biz: dict, signals: list[dict] | None = None) -> tuple[int | None, str]:
     reviews = biz.get("review_count")
     if reviews is not None:
-        return (5 if reviews >= 100 else 4 if reviews >= 50 else 3 if reviews >= 10 else 2 if reviews >= 1 else 1), f"{reviews} reviews"
+        return _size_from(reviews), f"{reviews} reviews"
+    site = max((int((s.get("data") or {}).get("count") or 0) for s in signals or [] if s["kind"] == "reviews"), default=0)
+    if site:  # only when no independent source has a count (Google hides counts from logged-out visitors)
+        return _size_from(site), f"{site} reviews (published on its website)"
     if biz.get("rating") is not None:
         return 2, "rated, review count unknown"
     return None, "no size signal"
@@ -165,7 +172,7 @@ def score(biz: dict[str, Any], contacts: list[dict[str, Any]], keywords: list[st
         fit = (ai["fit"], f"AI: {ai.get('reason', '')}".strip())  # rules were unsure; the AI read the business
     dims: dict[str, tuple[int | None, str]] = {
         "fit": fit, "need": need, "timing": _timing(signals, now),
-        "reach": _reach(biz, contacts), "size": _size(biz),
+        "reach": _reach(biz, contacts), "size": _size(biz, signals),
     }
     parts = {k: v[0] for k, v in dims.items()}
     reasons = {k: v[1] for k, v in dims.items()}

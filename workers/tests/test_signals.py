@@ -182,3 +182,40 @@ def test_decay_job_rescores_leads_whose_signals_are_ageing(conn, workspace_id):
     run_once(conn, "w1")
     b = conn.execute("SELECT score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()["score_breakdown"]
     assert b["dims"]["timing"] != 5 and "60 days ago" in b["reasons"]["timing"]  # stepped down (3, or not scored if 3 would lower it)
+
+
+def test_enrich_site_records_site_reviews_and_size_uses_them(conn, workspace_id, monkeypatch):
+    from leadforge.enrich.crawl import CrawlResult, HomePage
+    from leadforge.enrich.extract import extract
+    from leadforge.jobs import enrich_site as es
+    from leadforge.runner.main import run_once
+
+    bid, _ = _business(conn, workspace_id)
+    conn.execute("UPDATE businesses SET website='https://stitch.test/', domain='stitch.test', rating=4.4 WHERE id=%s", (bid,))
+    sid = conn.execute("SELECT search_id FROM search_business WHERE business_id=%s", (bid,)).fetchone()["search_id"]
+    home = '<script type="application/ld+json">' + json.dumps({"@type": "LocalBusiness", "aggregateRating": {"ratingValue": 4.8, "reviewCount": 64}}) + "</script>"
+    pages = {"html": home}
+
+    def fake_crawl(url, region):
+        r = CrawlResult(status="ok", final_url="https://stitch.test/", pages=["https://stitch.test/"])
+        r.home = HomePage(html=pages["html"], headers={}, cookies=set(), ttfb_ms=100, page_bytes=40)
+        r.extracted = extract(pages["html"], "https://stitch.test/", region)
+        return r
+
+    monkeypatch.setattr(es, "crawl_site", fake_crawl)
+    monkeypatch.setattr(es.audit, "tls_info", lambda host: None)
+
+    def run_enrich():
+        conn.execute("INSERT INTO worker_jobs (workspace_id, search_id, type, payload, created_at, updated_at) VALUES (%s,%s,'enrich.site',%s,now(),now())",
+                     (workspace_id, sid, json.dumps({"search_id": sid, "business_id": bid})))
+        run_once(conn, "w1")
+
+    run_enrich()
+    [g] = signals.for_business(conn, bid)
+    assert g["kind"] == "reviews" and g["summary"] == "4.8★ from 64 reviews on its website"
+    size = conn.execute("SELECT score_breakdown->'dims'->>'size' AS s, score_breakdown->'reasons'->>'size' AS r FROM businesses WHERE id=%s", (bid,)).fetchone()
+    assert size["s"] == "4" and "published on its website" in size["r"]
+
+    pages["html"] = "<p>new site, no reviews widget</p>"
+    run_enrich()
+    assert signals.for_business(conn, bid) == []  # gone from the site: gone from the lead

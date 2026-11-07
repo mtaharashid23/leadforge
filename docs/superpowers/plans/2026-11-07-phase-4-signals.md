@@ -44,7 +44,7 @@
 - [x] FSQ `date_created` (extracts re-downloaded with the column), OSM `start_date`/`opening_date`, scheduled-run first-seen → `new_listing`; RDAP lookup (rdap.org → registry, cached 180 days in `domain_registrations`) → `new_domain`; tests.
 
 ### Task 4: Public review signals
-- [ ] `Review`/`AggregateRating` JSON-LD on own site (rating, count, newest review date) → `reviews` signal feeding Need/Timing; tests.
+- [x] `Review`/`AggregateRating` JSON-LD on own site (rating normalised to 5, count, newest review date) → `reviews` signal (evidence; not Timing); the published count fills Size only when no independent source has a count; replaced on every crawl; tests. Live sample: 1 of 12 Austin sites publishes it.
 
 ### Task 5: Change monitoring
 - [ ] Site fingerprint stored per crawl; weekly `watch.recrawl` for pipeline leads (worker loop, polite); diff → `site_changed`/`closed` signals + notification; UI "What changed" in drawer; tests.

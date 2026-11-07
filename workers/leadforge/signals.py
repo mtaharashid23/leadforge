@@ -124,3 +124,14 @@ def from_domain(conn, workspace_id: int, business_id: int, domain: str | None) -
         record(conn, workspace_id, business_id, "new_domain", "rdap", key=domain.lower(),
                summary=f"Website domain {domain.lower()} registered {when.strftime('%B %Y')}", observed_at=when,
                evidence_url=f"https://lookup.icann.org/en/lookup?name={domain.lower()}")
+
+
+def replace_site_reviews(conn, workspace_id: int, business_id: int, found: dict | None) -> None:
+    """One 'reviews' row per business from its own website's structured data (gone when the site drops it)."""
+    # Replaced, not upserted: here the date is "newest review", which must move forward (record() keeps the first).
+    conn.execute("DELETE FROM business_signals WHERE business_id = %s AND kind = 'reviews' AND source = 'site'", (business_id,))
+    if found is None:
+        return
+    record(conn, workspace_id, business_id, "reviews", "site", key="site", summary=found["summary"],
+           observed_at=found["newest"], evidence_url=found["evidence_url"],
+           data={"rating": found["rating"], "count": found["count"]})
