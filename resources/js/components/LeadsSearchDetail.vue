@@ -1,5 +1,5 @@
 <script setup>
-import { PhBroadcast, PhCheckCircle, PhCompass, PhEnvelopeSimple, PhGlobe, PhMapPin, PhWarningCircle } from '@phosphor-icons/vue';
+import { PhBroadcast, PhCheckCircle, PhCompass, PhEnvelopeSimple, PhGlobe, PhInfo, PhMapPin, PhWarningCircle } from '@phosphor-icons/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import DuplicatesPanel from './DuplicatesPanel.vue';
@@ -77,6 +77,10 @@ const refreshKey = computed(() => `${p.value.found ?? 0}-${p.value.enriched ?? 0
                 <p v-if="p.message" class="mt-5 text-sm text-surface-500" aria-live="polite">{{ p.message }}<span v-if="search.status === 'done' && p.dedupe?.auto_merged"> · {{ p.dedupe.auto_merged }} duplicate{{ p.dedupe.auto_merged === 1 ? '' : 's' }} merged</span></p>
                 <p v-if="p.blocked_cells" class="mt-3 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700 dark:text-amber-300">
                     <PhWarningCircle :size="17" weight="light" class="mt-px shrink-0" /> Google asked us to slow down in {{ p.blocked_cells }} area(s). LeadForge waits 15 minutes and continues at a gentler pace; it never tries to get around a block.
+                </p>
+                <!-- Source notes the worker leaves (Common Crawl coverage, Companies House key problems) -->
+                <p v-for="note in [p.cc_note, p.registry_note].filter(Boolean)" :key="note" class="mt-3 flex items-start gap-2 rounded-xl bg-black/[0.03] px-3 py-2.5 text-sm text-surface-600 dark:bg-white/[0.04] dark:text-surface-300">
+                    <PhInfo :size="17" weight="light" class="mt-px shrink-0" /> <span class="min-w-0 [overflow-wrap:anywhere]">{{ note }}</span>
                 </p>
                 <p v-if="search.status === 'failed'" class="mt-3 rounded-xl bg-red-500/10 px-3 py-2.5 text-sm text-red-700 dark:text-red-300" role="alert">{{ search.error || 'The search failed.' }}</p>
                 <div class="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-primary-500/10 blur-3xl" aria-hidden="true" />

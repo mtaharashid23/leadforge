@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from leadforge import signals
 from leadforge.jobs.orchestrate import enqueue
+from leadforge.jobs.registry_jobs import queue_lookup
 from leadforge.runner.searches import rescore
 
 PRIORITY_ENRICH = 150
@@ -17,6 +18,7 @@ def after_upsert(conn, workspace_id: int, search: dict, business_id: int) -> Non
     including leads first found by a source without a website (the key de-duplicates)."""
     signals.from_rerun(conn, workspace_id, business_id, search)
     rescore(conn, business_id, search["params"])
+    queue_lookup(conn, workspace_id, search, business_id)
     row = conn.execute("SELECT website, enrich_status, enrich_note FROM businesses WHERE id = %s", (business_id,)).fetchone()
     if row and row["website"] and (row["enrich_status"] == "pending" or row["enrich_note"] == "no website"):
         conn.execute("UPDATE businesses SET enrich_status='pending', enrich_note=NULL WHERE id=%s AND enrich_status <> 'done'", (business_id,))

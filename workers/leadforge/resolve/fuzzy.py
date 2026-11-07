@@ -308,6 +308,8 @@ def _merge(conn: psycopg.Connection, ws: int, survivor_id: int, merged_id: int, 
         "merged_signals": [r["j"] for r in conn.execute("SELECT to_jsonb(g) AS j FROM business_signals g WHERE business_id = %s", (merged_id,))],
         "survivor_signal_keys": [[r["kind"], r["source"], r["evidence_key"]] for r in conn.execute(
             "SELECT kind, source, evidence_key FROM business_signals WHERE business_id = %s", (survivor_id,))],
+        "merged_registration": (_row(conn, "SELECT to_jsonb(r) AS j FROM business_registrations r WHERE business_id = %s", merged_id) or {}).get("j"),
+        "survivor_had_registration": _row(conn, "SELECT 1 AS x FROM business_registrations WHERE business_id = %s", survivor_id) is not None,
         "superseded_candidates": [],
         "changed": {},
     }
@@ -365,6 +367,8 @@ def _merge(conn: psycopg.Connection, ws: int, survivor_id: int, merged_id: int, 
                     SELECT workspace_id, %s, kind, source, evidence_key, observed_at, detected_at, evidence_url, summary, data
                       FROM business_signals WHERE business_id = %s
                     ON CONFLICT (business_id, kind, source, evidence_key) DO NOTHING""", (survivor_id, merged_id))
+    if not snapshot["survivor_had_registration"]:  # otherwise the merged lead's registry row goes with it
+        conn.execute("UPDATE business_registrations SET business_id = %s WHERE business_id = %s", (survivor_id, merged_id))
     sup = conn.execute(
         """UPDATE merge_candidates SET status = 'superseded', updated_at = now()
             WHERE workspace_id = %s AND status = 'pending' AND id IS DISTINCT FROM %s
@@ -464,6 +468,11 @@ def unmerge(conn: psycopg.Connection, workspace_id: int, merge_log_id: int) -> b
             if (g["kind"], g["source"], g["evidence_key"]) not in survivor_had:
                 conn.execute("DELETE FROM business_signals WHERE business_id = %s AND kind = %s AND source = %s AND evidence_key = %s",
                              (survivor, g["kind"], g["source"], g["evidence_key"]))
+        if reg := snap.get("merged_registration"):  # older snapshots have none
+            if not snap.get("survivor_had_registration"):
+                conn.execute("DELETE FROM business_registrations WHERE id = %s AND business_id = %s", (reg["id"], survivor))
+            conn.execute("INSERT INTO business_registrations SELECT * FROM jsonb_populate_record(NULL::business_registrations, %s::jsonb) ON CONFLICT DO NOTHING",
+                         (json.dumps(reg, default=str),))
         survivor_before = {(c["kind"], c["value"]): c for c in snap["survivor_contacts"]}
         for c in snap["merged_contacts"]:
             key = (c["kind"], c["value"])

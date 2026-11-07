@@ -60,6 +60,30 @@ class LeadApiTest extends TestCase
         $this->assertSame($quiet->id, $quiet->id);
     }
 
+    public function test_show_includes_the_matched_company_registry_entry_only(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $matched = $this->makeBusiness($search, ['name' => 'Bloom Ltd']);
+        $unmatched = $this->makeBusiness($search, ['name' => 'Rose Co']);
+        DB::table('business_registrations')->insert([
+            ['workspace_id' => $search->workspace_id, 'business_id' => $matched->id, 'registry' => 'companies_house', 'outcome' => 'matched',
+                'company_number' => '12345678', 'legal_name' => 'BLOOM LTD', 'company_status' => 'active', 'incorporated_on' => '2026-09-28',
+                'sic_codes' => json_encode([['code' => '47760', 'label' => 'Retail sale of flowers']]), 'match_reason' => 'same postcode',
+                'source_url' => 'https://find-and-update.company-information.service.gov.uk/company/12345678', 'fetched_at' => now()],
+            ['workspace_id' => $search->workspace_id, 'business_id' => $unmatched->id, 'registry' => 'companies_house', 'outcome' => 'no_match',
+                'company_number' => null, 'legal_name' => null, 'company_status' => null, 'incorporated_on' => null, 'sic_codes' => '[]',
+                'match_reason' => null, 'source_url' => null, 'fetched_at' => now()],
+        ]);
+        $api = $this->actingAs($owner)->spa();
+
+        $api->getJson("/api/v1/leads/{$matched->id}")->assertOk()
+            ->assertJsonPath('data.registration.company_number', '12345678')->assertJsonPath('data.registration.incorporated_on', '2026-09-28')
+            ->assertJsonPath('data.registration.sic_codes.0.code', '47760');
+        $api->getJson("/api/v1/leads/{$unmatched->id}")->assertOk()->assertJsonPath('data.registration', null);
+        $this->assertArrayNotHasKey('registration', $api->getJson("/api/v1/searches/{$search->id}/leads")->json('data.0'));
+    }
+
     public function test_platform_filter_finds_shopify_stores(): void
     {
         $owner = $this->makeUser('owner');

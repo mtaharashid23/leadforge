@@ -126,6 +126,21 @@ def from_domain(conn, workspace_id: int, business_id: int, domain: str | None) -
                evidence_url=f"https://lookup.icann.org/en/lookup?name={domain.lower()}")
 
 
+def from_registration(conn, workspace_id: int, business_id: int, found, now: datetime | None = None) -> bool:
+    """`new_company` when the registry shows the lead's company was incorporated within NEW_WITHIN_DAYS.
+    Returns True when a signal was recorded."""
+    try:
+        d = datetime.fromisoformat(str(found.incorporated_on)).replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return False
+    if not _recent(d, now or datetime.now(timezone.utc)):
+        return False
+    record(conn, workspace_id, business_id, "new_company", "companies_house", key=str(found.company_number),
+           summary=f"{found.legal_name or 'Company'} incorporated {d.day} {d:%B %Y} (Companies House {found.company_number})",
+           observed_at=d, evidence_url=found.source_url, data={"company_status": found.company_status})
+    return True
+
+
 def replace_site_reviews(conn, workspace_id: int, business_id: int, found: dict | None) -> None:
     """One 'reviews' row per business from its own website's structured data (gone when the site drops it)."""
     # Replaced, not upserted: here the date is "newest review", which must move forward (record() keeps the first).

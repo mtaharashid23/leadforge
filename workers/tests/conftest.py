@@ -42,6 +42,17 @@ def _no_rdap_network(monkeypatch):
     monkeypatch.setattr(rdap, "DEFAULT_TRANSPORT", httpx.MockTransport(lambda request: httpx.Response(404)))
 
 
+@pytest.fixture(autouse=True)
+def _no_registry_key(monkeypatch):
+    """Company registries stay off in tests unless a test sets a key; they never reach the real API."""
+    import httpx
+
+    from leadforge.connectors.registry import companies_house
+    monkeypatch.delenv("COMPANIES_HOUSE_API_KEY", raising=False)
+    monkeypatch.setattr(companies_house, "MIN_INTERVAL", 0)
+    monkeypatch.setattr(companies_house, "DEFAULT_TRANSPORT", httpx.MockTransport(lambda request: httpx.Response(404)))
+
+
 @pytest.fixture
 def conn():
     c = connect()

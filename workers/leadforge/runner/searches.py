@@ -14,7 +14,7 @@ from leadforge.scoring.score import MODEL_VERSION, TIERS, score
 from leadforge.verify import phone
 
 DISCOVERY_TYPES = ("search.orchestrate", "maps.cell", "osm.area", "fsq.area", "cc.area", "cc.site")
-ENRICH_TYPES = ("enrich.site", "enrich.verify")
+ENRICH_TYPES = ("enrich.site", "enrich.verify", "registry.lookup")
 
 
 def load(conn: psycopg.Connection, search_id: int, workspace_id: int) -> dict[str, Any]:
@@ -33,6 +33,7 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(disc)s)) AS discovering,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(disc)s) AND type <> 'osm.area') AS discovering_not_osm,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(enr)s)) AS enriching,
+             count(*) FILTER (WHERE status IN ('queued','running') AND type = 'registry.lookup') AS registry,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(post)s || ARRAY['coverage.boost'])) AS deduping
            FROM worker_jobs WHERE search_id = %(id)s""",
         {"id": search_id, "disc": list(DISCOVERY_TYPES), "enr": list(ENRICH_TYPES), "post": list(POST_STAGES)},
@@ -55,7 +56,8 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
     message = {
         "discovering": (f"Asking OpenStreetMap (public servers, can be slow) · {leads['found']} businesses found"
                         if only_osm else f"Searching sources · {leads['found']} businesses so far"),
-        "enriching": f"Checking websites · {leads['sites_checked']}/{leads['websites']}",
+        "enriching": (f"Checking Companies House · {stats['registry']} left" if stats["enriching"] == stats["registry"]
+                      else f"Checking websites · {leads['sites_checked']}/{leads['websites']}"),
         "deduping": f"Finishing up · merging duplicates and measuring coverage for {leads['found']} businesses",
         "done": f"{leads['found']} businesses · {leads['with_email']} with email",
     }[stage]

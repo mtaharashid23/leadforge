@@ -1,6 +1,6 @@
 <script setup>
 import {
-    PhArrowSquareOut, PhCheck, PhCopy, PhEnvelopeSimple, PhFacebookLogo, PhGlobe, PhGoogleLogo, PhInstagramLogo,
+    PhArrowSquareOut, PhBuildings, PhCheck, PhCopy, PhEnvelopeSimple, PhFacebookLogo, PhGlobe, PhGoogleLogo, PhInstagramLogo,
     PhLinkedinLogo, PhMapPin, PhMapTrifold, PhPhone, PhProhibit, PhStar, PhTrash, PhWhatsappLogo, PhX,
 } from '@phosphor-icons/vue';
 import Drawer from 'primevue/drawer';
@@ -141,6 +141,14 @@ const signalWhen = (iso) => {
     const days = Math.floor((Date.now() - new Date(iso)) / 86400000);
     return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days <= 60 ? `${days} days ago` : date(iso);
 };
+// Companies House wording (api-enumerations); anything in trouble is shown in red, unknown wording as-is.
+const COMPANY_STATUS = {
+    active: 'Active', liquidation: 'In liquidation', administration: 'In administration', receivership: 'Receiver appointed',
+    'voluntary-arrangement': 'Voluntary arrangement', 'insolvency-proceedings': 'Insolvency proceedings', open: 'Open', registered: 'Registered',
+};
+const companyStatus = (s) => COMPANY_STATUS[s] ?? (s ? s.replace(/-/g, ' ') : 'Unknown');
+const companyTrouble = (s) => ['liquidation', 'administration', 'receivership', 'voluntary-arrangement', 'insolvency-proceedings'].includes(s);
+const MATCH_REASON = { 'same postcode': 'registered office at the same postcode', 'same postcode district': 'registered office in the same postcode district' };
 // Evidence links come from crawled sites: only ever render http(s) as a link (never javascript: etc.).
 const isWebLink = (url) => typeof url === 'string' && /^https?:\/\//i.test(url);
 const signalHost = (url) => {
@@ -262,6 +270,38 @@ async function run(action) {
                         <p v-else class="rounded-2xl bg-black/[0.03] px-4 py-3 text-xs leading-relaxed text-surface-500 dark:bg-white/[0.03]">
                             No buying signal found yet. Hiring posts, new listings, new websites and website changes show up here with a link to the evidence.
                         </p>
+                    </div>
+
+                    <!-- Public company registry (UK: Companies House) -->
+                    <div v-if="lead.registration" class="space-y-2">
+                        <h3 class="text-xs font-medium uppercase tracking-[0.12em] text-surface-500">Company registry</h3>
+                        <div class="space-y-3 rounded-2xl px-4 py-3.5 ring-1 ring-black/5 dark:ring-white/[0.07]">
+                            <div class="flex items-start gap-3">
+                                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                                    <PhBuildings :size="15" weight="bold" aria-hidden="true" />
+                                </span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-sm font-medium leading-snug [overflow-wrap:anywhere]">{{ lead.registration.legal_name || lead.name }}</p>
+                                    <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-surface-500">
+                                        <span class="font-mono tabular">No. {{ lead.registration.company_number }}</span>
+                                        <span aria-hidden="true">·</span>
+                                        <span class="font-medium" :class="companyTrouble(lead.registration.company_status) ? 'text-red-600 dark:text-red-400' : lead.registration.company_status === 'active' ? 'text-emerald-700 dark:text-emerald-400' : ''">{{ companyStatus(lead.registration.company_status) }}</span>
+                                        <template v-if="lead.registration.incorporated_on"><span aria-hidden="true">·</span><span>incorporated {{ date(lead.registration.incorporated_on) }}</span></template>
+                                    </p>
+                                </div>
+                            </div>
+                            <ul v-if="lead.registration.sic_codes?.length" class="space-y-1" aria-label="Industry (SIC) codes">
+                                <li v-for="c in lead.registration.sic_codes" :key="c.code" class="flex gap-2 text-xs leading-snug">
+                                    <span class="font-mono tabular shrink-0 text-surface-500">{{ c.code }}</span>
+                                    <span class="min-w-0 text-surface-600 [overflow-wrap:anywhere] dark:text-surface-300">{{ c.label || 'Industry code' }}</span>
+                                </li>
+                            </ul>
+                            <p v-if="lead.registration.registered_address" class="text-xs leading-relaxed text-surface-500 [overflow-wrap:anywhere]">Registered office: {{ lead.registration.registered_address }}</p>
+                            <p class="text-[11px] leading-relaxed text-surface-500">
+                                Matched by name, {{ MATCH_REASON[lead.registration.match_reason] ?? lead.registration.match_reason }} · checked {{ date(lead.registration.fetched_at) }}
+                                <template v-if="isWebLink(lead.registration.source_url)"> · <a :href="lead.registration.source_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">Companies House <PhArrowSquareOut :size="11" weight="bold" /></a></template>
+                            </p>
+                        </div>
                     </div>
 
                     <div v-if="auth.can('leads.edit')" class="space-y-2">

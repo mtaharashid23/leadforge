@@ -52,6 +52,12 @@ class Business extends Model
         return $this->hasMany(BusinessContact::class);
     }
 
+    /** Public company registry entry (UK: Companies House), when one was looked up. */
+    public function registration(): HasOne
+    {
+        return $this->hasOne(BusinessRegistration::class);
+    }
+
     /** Newest first; undated last. */
     public function signals(): HasMany
     {

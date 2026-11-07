@@ -54,6 +54,7 @@
 
 ### Task 7: Registry plugins
 - [ ] `Registry` interface + Companies House (UK, user's free key, flag) for legal name, status, SIC, incorporation date (`new_company` signal); off without a key.
+  - Built (waiting for the live test with the user's key): `connectors/registry` (Registry protocol, `for_country`), Companies House client (Basic auth, ≥0.55 s between calls, 429 → defer 5 min, 401/403 → search note), match = same name without legal suffixes + registered office at the lead's postcode / district / town, ties and dissolved never match; `business_registrations` (kept 90 days, moved on merge, restored on unmerge); `new_company` signal ≤ 365 days; drawer "Company registry" card with SIC labels and the public page; worker notes (Common Crawl, registry) now shown on the search page.
 
 ### Task 8: MCP server
 - [ ] Laravel MCP server (Streamable HTTP) with token auth + abilities; tools: list_searches, find_leads, get_lead, pipeline_summary, start_search; workspace-scoped, gated; Settings page to create/revoke the token with copy-paste setup for Claude Desktop/Code; tests; live chat query.

@@ -33,7 +33,7 @@ class LeadController extends Controller
 
     public function show(Request $request, int $lead): LeadResource
     {
-        return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source', 'feedback', 'signals']));
+        return new LeadResource($this->find($request, $lead)->load(['contacts', 'sourceRecords:id,source', 'feedback', 'signals', 'registration']));
     }
 
     /**

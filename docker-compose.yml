@@ -48,6 +48,8 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-lite-latest}
       LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}
       LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen3:4b}
+      # Companies House (UK company registry, Phase 4): your own free key; off when empty.
+      COMPANIES_HOUSE_API_KEY: ${COMPANIES_HOUSE_API_KEY:-}
     volumes:
       - ./workers:/app
     stop_grace_period: 10s
