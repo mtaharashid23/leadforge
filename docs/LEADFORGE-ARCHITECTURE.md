@@ -332,7 +332,7 @@ Source: 02 §2, §4.3–4.4.
 
 - `score = Σ dim/5 × weight` + `learned_adjustment` (±10 cap). Tiers: ≥80 strong, ≥65 promising, ≥50 plausible, < 50 hidden by default.
 - Har score ke saath `model_version`, `caps_applied`, aur **evidence links** (kis review/ad/post se signal mila) — UI drawer mein dikhenge.
-- **Feedback learning:** keep/maybe/reject + reason chips (too big, wrong industry, wrong geo, already has site...). Per-feature smoothed log-odds, workspace ke apne keep-rate ke muqable mein: `w = odds(g, r) − odds(G, R)`, `odds(x, y) = log((x + 2p)/(y + 2(1−p)))`, `g = keep + ½·maybe`, `p = (G+1)/(G+R+2)` (jo feature har lead mein ho — jaise Google source — woh ~0 seekhta hai), 5+ feedback ke baad active. Query steering: positive features boost, `avoid` terms negative keywords. Agle run se pehle "kya badla" diff dikhao. Ek reject kabhi poori industry ka rule nahi banta bina user confirm ke.
+- **Feedback learning:** keep/maybe/reject + reason chips (too big, wrong industry, wrong geo, already has site...). Per-feature smoothed log-odds, workspace ke apne keep-rate ke muqable mein: `w = odds(g, r) − odds(G, R)`, `odds(x, y) = log((x + 2p)/(y + 2(1−p)))`, `g = keep + ½·maybe`, `r = reject + ½·maybe` (maybe aadha achha, aadha bura), `p = (G+1)/(G+R+2)` (jo feature har lead mein ho — jaise Google source — woh ~0 seekhta hai), 5+ feedback ke baad active, aur sirf jab achhe aur bure dono ke kam az kam 2 examples hon (warna workspace model). Query steering: positive features boost, `avoid` terms negative keywords. Agle run se pehle "kya badla" diff dikhao. Ek reject kabhi poori industry ka rule nahi banta bina user confirm ke.
 - Baad mein (outcome data aane pe): replied/won pe logistic regression → opt-in re-weighted model.
 
 ---
@@ -840,6 +840,8 @@ The two agents never disagreed on a keep (only maybe vs reject), so the gate num
 Whole current top tier (all 76 leads; 22 of them were in the training labels): 82 % / 76 % keep (95 % ranges 71–89 % / 66–84 %), against 50 % for every labelled lead outside it.
 
 **Final verdict: Gate 1 passes with 95 % confidence** for both labellers on unseen leads (lower bounds 71 % and 63 % ≥ 60 %), and the top tier keeps 26–33 points more than the rest. #12 moved from 50 % to 69–75 % once the fit fix, learning and AI fit were in, with a wide gap to its rest (25 %). Labels are still agents', not the user's.
+
+**Learning fix found after the gate (2026-11-07).** A kept Karachi lead got −10. Cause: in that profile the labels were 24 keep / 6 maybe / 0 reject and a maybe counted only as half good, so there were no bad examples and every rare feature looked worse than average. Measured on the 78 round-2 labels the model never saw, the learned adjustment ranked leads *against* the user (AUC 0.37, 11 leads pinned at the cap). Now a maybe counts half good and half bad, and a model needs at least 2 good and 2 bad examples or the workspace model is used: AUC 0.70 (independent labeller 0.63), 4 of 381 leads at the cap. The gate numbers hold with the new learning (round-2 leads now in the top 20 %: 85 % / 74 % keep vs 62 % for the rest).
 
 **Gate 2: scheduled run returns only unseen businesses.** Covered by `test_schedules.py`, and live: the weekly Johar Town pharmacy search found 38 new, then 38 found / 0 new on the re-run.
 

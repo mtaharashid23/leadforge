@@ -54,6 +54,12 @@ class FeedbackController extends Controller
         return response()->noContent();
     }
 
+    /** The worker stores empty weights when the labels hold no good-vs-bad contrast (e.g. only keeps). */
+    private static function learned(object $model): bool
+    {
+        return ! empty(json_decode((string) $model->weights, true));
+    }
+
     /** Labels so far, the learned model, and (for one search) keep rate per tier — the Phase 3 gate number. */
     public function summary(Request $request): JsonResponse
     {
@@ -63,7 +69,7 @@ class FeedbackController extends Controller
         $profileKey = $search?->profile_id ?? 0;
 
         $model = DB::table('feedback_models')->where('workspace_id', $workspaceId)->whereIn('profile_id', array_unique([$profileKey, 0]))
-            ->orderByDesc('profile_id')->get()->first(fn ($m) => $m->labels >= 5) ?? DB::table('feedback_models')->where('workspace_id', $workspaceId)->where('profile_id', 0)->first();
+            ->orderByDesc('profile_id')->get()->first(fn ($m) => $m->labels >= 5 && self::learned($m)) ?? DB::table('feedback_models')->where('workspace_id', $workspaceId)->where('profile_id', 0)->first();
         $counts = DB::table('lead_feedback')->where('workspace_id', $workspaceId)->selectRaw('label, count(*) AS n')->groupBy('label')->pluck('n', 'label');
 
         $tiers = null;
@@ -80,7 +86,8 @@ class FeedbackController extends Controller
         return response()->json(['data' => [
             'counts' => ['keep' => (int) ($counts['keep'] ?? 0), 'maybe' => (int) ($counts['maybe'] ?? 0), 'reject' => (int) ($counts['reject'] ?? 0)],
             'model' => $model ? [
-                'scope' => $model->profile_id ? 'profile' : 'workspace', 'labels' => $model->labels, 'active' => $model->labels >= 5,
+                'scope' => $model->profile_id ? 'profile' : 'workspace', 'labels' => $model->labels, 'active' => $model->labels >= 5 && self::learned($model),
+                'needs_contrast' => $model->labels >= 5 && ! self::learned($model),
                 'changes' => json_decode($model->changes, true), 'suggested_exclusions' => json_decode($model->suggested_exclusions, true),
                 'updated_at' => $model->updated_at,
             ] : null,

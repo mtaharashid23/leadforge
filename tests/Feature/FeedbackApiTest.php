@@ -52,6 +52,21 @@ class FeedbackApiTest extends TestCase
         $this->assertSame(0, DB::table('lead_feedback')->count());
     }
 
+    public function test_summary_says_when_labels_cannot_be_learned_from_yet(): void
+    {
+        $owner = $this->makeUser('owner');
+        $ws = $owner->currentWorkspaceId();
+        DB::table('feedback_models')->insert(['workspace_id' => $ws, 'profile_id' => 0, 'labels' => 9, 'weights' => '{}',
+            'changes' => '[]', 'suggested_exclusions' => '[]', 'updated_at' => now()]);
+
+        $this->actingAs($owner)->spa()->getJson('/api/v1/feedback/summary')->assertOk()
+            ->assertJsonPath('data.model.active', false)->assertJsonPath('data.model.needs_contrast', true);
+
+        DB::table('feedback_models')->where('workspace_id', $ws)->update(['weights' => '{"cat:x": 0.4}']);
+        $this->actingAs($owner)->spa()->getJson('/api/v1/feedback/summary')->assertOk()
+            ->assertJsonPath('data.model.active', true)->assertJsonPath('data.model.needs_contrast', false);
+    }
+
     public function test_viewer_cannot_label(): void
     {
         $owner = $this->makeUser('owner');

@@ -1,9 +1,11 @@
 """Feedback learning (spec §10): keep / maybe / reject labels → per-feature weights → score adjustment.
 
-Each feature's weight is its smoothed log-odds of "good" (keep, maybe counts half) against the workspace's
-own baseline, so a feature nearly every lead has (Google Maps source, a website) learns ~0 and only telling
-features move the score:
-    p      = (G + 1) / (G + R + 2)          G = keep + 0.5·maybe, R = reject, over all labels
+Each feature's weight is its smoothed log-odds of "good" against the workspace's own baseline, so a
+feature nearly every lead has (Google Maps source, a website) learns ~0 and only telling features move
+the score. A maybe counts half good and half bad. With fewer than MIN_CONTRAST good or bad examples there
+is nothing to contrast and no model is built (it learned the opposite of the user before: held-out AUC
+0.37 with 0 rejects; 0.70 with this rule):
+    p      = (G + 1) / (G + R + 2)          G = keep + ½·maybe, R = reject + ½·maybe, over all labels
     odds(x, y) = log((x + 2p) / (y + 2(1 − p)))
     w(f)   = odds(g, r) − odds(G, R)          g, r = the same counts over the leads that have f
 A lead's adjustment = clamp(2 · Σ w, −10, +10), active once a model has MIN_LABELS labels. The model
@@ -20,6 +22,7 @@ from collections import defaultdict
 from typing import Any
 
 MIN_LABELS = 5
+MIN_CONTRAST = 2  # good and bad examples each (maybes count half)
 SCALE = 2.0
 CAP = 10.0
 EXCLUDE_MIN_REJECTS = 3
@@ -59,12 +62,14 @@ def weights(rows: list[tuple[str, list[str]]]) -> dict[str, float]:
     counts: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # good (keep + ½ maybe), reject
     total_good = total_bad = 0.0
     for label, feats in rows:
-        good, bad = {"keep": (1.0, 0.0), "maybe": (0.5, 0.0), "reject": (0.0, 1.0)}[label]
+        good, bad = {"keep": (1.0, 0.0), "maybe": (0.5, 0.5), "reject": (0.0, 1.0)}[label]
         total_good += good
         total_bad += bad
         for f in set(feats):
             counts[f][0] += good
             counts[f][1] += bad
+    if min(total_good, total_bad) < MIN_CONTRAST:
+        return {}  # all keeps (or all rejects): nothing to learn the difference from
     p = (total_good + 1) / (total_good + total_bad + 2)
     a = PRIOR_WEIGHT
 
@@ -132,6 +137,6 @@ def model_for(conn, workspace_id: int, profile_id: int | None) -> dict | None:
     for key in ([profile_id] if profile_id else []) + [0]:
         row = conn.execute("SELECT labels, weights FROM feedback_models WHERE workspace_id = %s AND profile_id = %s",
                            (workspace_id, key)).fetchone()
-        if row and row["labels"] >= MIN_LABELS:
+        if row and row["labels"] >= MIN_LABELS and row["weights"]:
             return {"labels": row["labels"], "weights": row["weights"], "scope": "profile" if key else "workspace"}
     return None

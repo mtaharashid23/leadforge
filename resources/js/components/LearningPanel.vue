@@ -77,6 +77,7 @@ async function addExclusion(word) {
                     <p class="mt-1 text-sm text-surface-500">
                         <template v-if="!data">Loading…</template>
                         <template v-else-if="!total">Mark leads Keep, Maybe or Reject. After 5 labels the score starts adjusting to your taste (up to ±10 points).</template>
+                        <template v-else-if="data.model?.needs_contrast">{{ total }} labels, but nearly all the same. Mark a few leads Reject (or Maybe) too, so LeadForge can learn what you do not want.</template>
                         <template v-else-if="!data.model?.active">{{ total }} of 5 labels so far — scores start learning at 5.</template>
                         <template v-else>Scores now adjust using {{ data.model.labels }} labels ({{ data.model.scope === 'profile' ? 'this profile' : 'all your searches' }}).</template>
                     </p>

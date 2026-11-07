@@ -21,15 +21,26 @@ def test_features_are_explainable():
 
 
 def test_weights_are_log_odds_against_the_workspace_baseline_and_adjustment_is_capped():
-    good = lambda k, m, r: k + 0.5 * m  # noqa: E731
     rows = [("keep", ["cat:salon"])] * 3 + [("reject", ["cat:salon"])] + [("maybe", ["cat:salon"])] + [("reject", ["cat:x"])]
     w = learn.weights(rows)
-    g, b = good(3, 1, 0), 2  # all labels: 3 keep + 1 maybe, 2 reject
+    g, b = 3 + 0.5, 2 + 0.5  # a maybe counts half good, half bad
     p = (g + 1) / (g + b + 2)
     odds = lambda x, y: math.log((x + 2 * p) / (y + 2 * (1 - p)))  # noqa: E731
-    assert w["cat:salon"] == round(odds(good(3, 1, 0), 1) - odds(g, b), 4)
+    assert w["cat:salon"] == round(odds(3.5, 1.5) - odds(g, b), 4)
     adj, top = learn.adjustment(["cat:salon", "cat:x"], {"cat:salon": 9.0, "cat:x": 0.01})
     assert adj == 10.0 and top == [("cat:salon", 9.0)]
+
+
+def test_no_model_without_both_good_and_bad_examples(conn, workspace_id):
+    """Live (Karachi, 24 keep / 6 maybe / 0 reject): with nothing bad to compare against, every rare
+    feature looked worse than average and a kept lead got -10. Held-out check: AUC 0.37 before, 0.70 after."""
+    assert learn.weights([("keep", ["cat:cleaning"])] * 6 + [("keep", ["cat:recruiter", "cat:cleaning"])]) == {}
+    assert learn.weights([("keep", ["cat:a"])] * 6 + [("maybe", ["cat:b"])]) == {}  # one maybe = half bad: not enough
+    assert learn.weights([("keep", ["cat:a"])] * 6 + [("maybe", ["cat:b"])] * 4) != {}
+    conn.execute("INSERT INTO feedback_models (workspace_id, profile_id, labels, weights) VALUES (%s, 7, 9, '{}'), (%s, 0, 12, '{\"cat:x\": 1}')",
+                 (workspace_id, workspace_id))
+    m = learn.model_for(conn, workspace_id, 7)
+    assert m["scope"] == "workspace" and m["weights"] == {"cat:x": 1}
 
 
 def test_a_feature_every_lead_has_learns_nothing():

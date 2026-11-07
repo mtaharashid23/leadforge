@@ -38,7 +38,7 @@
 - [x] Migration `business_signals`; worker `signals.record()`; Timing from signals with age decay and undated cap; evidence in score reasons; `LeadResource.signals`; `has_signal`/`signal` lead filter; drawer "Signals" section; contract; tests.
 
 ### Task 2: Hiring signals
-- [ ] Extractor: JobPosting JSON-LD, careers/jobs pages (multilingual words), ATS board links → public ATS JSON (Greenhouse/Lever/Ashby/Workable) with job count + newest date; runs inside `enrich.site`; tests with fixtures.
+- [x] Extractor: JobPosting JSON-LD, careers/jobs pages (multilingual words), ATS board links → public ATS JSON (Greenhouse/Lever/Ashby/Workable) with job count + newest date; runs inside `enrich.site`; tests with fixtures.
 
 ### Task 3: Newly opened + new domain
 - [ ] FSQ `date_created`, OSM `start_date`/`opening_date`, scheduled-run first-seen → `new_listing`; RDAP lookup (cached, polite) → `new_domain`; tests.
