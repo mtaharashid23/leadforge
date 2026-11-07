@@ -4,8 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Business;
-use App\Support\Suppression;
-use Illuminate\Database\Eloquent\Builder;
+use App\Queries\PipelineQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,30 +27,10 @@ class PipelineController extends Controller
             'q' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
 
-        $base = function () use ($workspaceId, $f): Builder {
-            $q = Business::query()->inWorkspace($workspaceId);
-            Suppression::excludeFrom($q);
-            if (! empty($f['search_id'])) {
-                $q->whereIn('businesses.id', fn ($s) => $s->select('business_id')->from('search_business')->where('search_id', $f['search_id']));
-            }
-            if (! empty($f['q'])) {
-                $term = '%'.addcslashes(mb_strtolower($f['q']), '%_\\').'%';
-                $q->whereRaw('lower(businesses.name) LIKE ?', [$term]);
-            }
-
-            return $q;
-        };
-        $kept = fn ($s) => $s->select('business_id')->from('lead_feedback')->where('workspace_id', $workspaceId)->where('label', 'keep');
-
         $columns = [];
         $counts = [];
         foreach (self::COLUMNS as $col) {
-            $q = $base();
-            if ($col === 'shortlist') {
-                $q->where('businesses.status', 'new')->whereIn('businesses.id', $kept);
-            } else {
-                $q->where('businesses.status', $col);
-            }
+            $q = PipelineQuery::column($workspaceId, $col, $f);
             $counts[$col] = (clone $q)->count();
             $columns[$col] = $q->orderByDesc('businesses.score')->orderBy('businesses.id')->limit(self::PER_COLUMN)
                 ->get(['businesses.id', 'businesses.name', 'businesses.primary_category', 'businesses.phone_e164', 'businesses.email',

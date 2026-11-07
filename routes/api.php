@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\FeedbackController;
 use App\Http\Controllers\Api\V1\GeocodeController;
 use App\Http\Controllers\Api\V1\IntegrationController;
 use App\Http\Controllers\Api\V1\LeadController;
+use App\Http\Controllers\Api\V1\McpTokenController;
 use App\Http\Controllers\Api\V1\PipelineController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SavedSearchController;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', \App\Http\Middleware\RejectAccessTokens::class])->group(function () {
         Route::get('auth/me', [AuthController::class, 'me']);
         Route::post('auth/logout', [AuthController::class, 'logout']);
 
@@ -61,6 +62,9 @@ Route::prefix('v1')->group(function () {
         Route::delete('saved-searches/{saved}', [SavedSearchController::class, 'destroy'])->middleware('can:searches.run')->whereNumber('saved');
         Route::get('notifications', [SavedSearchController::class, 'notifications'])->middleware('can:searches.view');
         Route::post('notifications/seen', [SavedSearchController::class, 'seen'])->middleware('can:leads.view');
+        Route::get('mcp/tokens', [McpTokenController::class, 'index'])->middleware('can:exports.run');
+        Route::post('mcp/tokens', [McpTokenController::class, 'store'])->middleware(['can:exports.run', 'throttle:10,1']);
+        Route::delete('mcp/tokens/{token}', [McpTokenController::class, 'destroy'])->middleware('can:exports.run')->whereNumber('token');
         Route::get('integrations', [IntegrationController::class, 'index'])->middleware('can:exports.run');
         Route::post('integrations', [IntegrationController::class, 'store'])->middleware('can:settings.manage');
         Route::patch('integrations/{integration}', [IntegrationController::class, 'update'])->middleware('can:settings.manage')->whereNumber('integration');

@@ -5,6 +5,7 @@ import { useToast } from 'primevue/usetoast';
 import { computed, reactive, ref, nextTick } from 'vue';
 import { fieldErrors, http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
+import AiAccessPanel from '../components/AiAccessPanel.vue';
 
 /** Where leads can be sent: your own webhook (n8n, Make, Zapier), Google Sheets, HubSpot, Pipedrive, Instantly. */
 const auth = useAuthStore();
@@ -114,6 +115,8 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: 'num
                 <p class="text-xs text-surface-500">Last used {{ when(r.last_used_at) }}<span v-if="r.last_result"> · {{ r.last_result }}</span></p>
             </div></li>
         </ul>
+
+        <AiAccessPanel class="pt-4" />
 
         <Dialog :visible="editing" modal :draggable="false" header="Add integration" class="w-[min(34rem,calc(100vw-2rem))]" @update:visible="(v) => (editing = v)">
             <form id="integration-form" class="space-y-4" novalidate @submit.prevent="save">

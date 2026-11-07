@@ -27,13 +27,29 @@ final class LeadQuery
             ->inWorkspace($search->workspace_id)
             ->whereIn('businesses.id', fn ($s) => $s->select('business_id')->from('search_business')->where('search_id', $search->id));
 
+        return self::filtered($q, $f, $search->id);
+    }
+
+    /** Every lead of a workspace (MCP find_leads without a search); "new only" needs a search, so it is ignored. */
+    public static function forWorkspace(int $workspaceId, array $f): Builder
+    {
+        $q = Business::query()->inWorkspace($workspaceId);
+        if (! empty($f['status'])) {
+            $q->whereIn('businesses.status', (array) $f['status']);
+        }
+
+        return self::filtered($q, $f, null);
+    }
+
+    private static function filtered(Builder $q, array $f, ?int $searchId): Builder
+    {
         if (empty($f['include_suppressed'])) {
             Suppression::excludeFrom($q);
         }
-        if (! empty($f['new_only'])) {
+        if (! empty($f['new_only']) && $searchId !== null) {
             // First seen in this run (scheduled re-runs: "what is new since last time").
             $q->whereIn('businesses.id', fn ($s) => $s->select('business_id')->from('search_business')
-                ->where('search_id', $search->id)->where('is_new', true));
+                ->where('search_id', $searchId)->where('is_new', true));
         }
         if (! empty($f['has_email'])) {
             // A published email that did not fail verification; guessed role addresses do not count.

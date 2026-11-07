@@ -59,7 +59,11 @@
   - Found on the way: Foursquare files florists as "Flower Store", so "florist" found 1 of 25 → preset synonyms now match Foursquare categories (whole phrases, never names).
 
 ### Task 8: MCP server
-- [ ] Laravel MCP server (Streamable HTTP) with token auth + abilities; tools: list_searches, find_leads, get_lead, pipeline_summary, start_search; workspace-scoped, gated; Settings page to create/revoke the token with copy-paste setup for Claude Desktop/Code; tests; live chat query.
+- [x] Laravel MCP server (Streamable HTTP) with token auth + abilities; tools: list_searches, find_leads, get_lead, pipeline_summary, start_search; workspace-scoped, gated; Settings page to create/revoke the token with copy-paste setup for Claude Desktop/Code; tests; live chat query.
+  - `laravel/mcp` (official, MIT) at `POST /mcp` (routes/ai.php). Sanctum tokens with abilities `mcp:read` / `mcp:write` and a `workspace_id` column: the request runs in the token's workspace (in memory, the browser's choice is untouched); `BindMcpToken` refuses sessions and other tokens, a user removed from the workspace gets 403; route gated `can:exports.run` (MCP reads everything, like an export). Tools are listed only when the role has the permission (and, for start_search, the token has mcp:write); hidden tools are not callable. REST API refuses every access token (`RejectAccessTokens`), so an AI token can never edit, delete or export.
+  - start_search geocodes the place with the shared `Geocoder` (same chain as the area picker), refuses whole countries/regions, 10 per hour per user. find_leads works per search or across the workspace (`LeadQuery::forWorkspace`); pipeline_summary shares `PipelineQuery` with the Pipeline page.
+  - Integrations → AI assistants: create (read / read + start searches), token shown once, copy-paste setup for Claude Code (`claude mcp add --transport http`) and Claude Desktop (`mcp-remote`), revoke with confirm.
+  - Live: token made in the UI → initialize, tools/list (4 tools, start_search hidden), list_searches, find_leads (Manchester, deliverable email: 35), get_lead, find_leads signal=closed (6), pipeline_summary; last-used shown; revoked in the UI → 401. The chat question itself is part of the Task 10 gate.
 
 ### Task 9: Meta Ad Library + IG Business Discovery (only with the user's Meta app)
 - [ ] Ask before building; behind flags.

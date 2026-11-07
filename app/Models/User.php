@@ -36,9 +36,17 @@ class User extends Authenticatable
         return $this->hasMany(Membership::class);
     }
 
+    /** Set for one request only (an MCP token's workspace); never saved, so the browser's choice is untouched. */
+    private ?int $actingWorkspaceId = null;
+
     public function currentWorkspaceId(): ?int
     {
-        return $this->current_workspace_id;
+        return $this->actingWorkspaceId ?? $this->current_workspace_id;
+    }
+
+    public function actInWorkspace(int $workspaceId): void
+    {
+        $this->actingWorkspaceId = $workspaceId;
     }
 
     public function roleIn(int $workspaceId): ?string
