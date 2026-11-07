@@ -53,8 +53,10 @@ def _trusted_phone(business: dict) -> str | None:
 
 
 def proves_business(result, business: dict) -> bool:
-    """This crawl reached the site AND it names the business (a distinctive name word) or shows its phone.
-    Unlike unrelated_reason(), no benefit of the doubt: a name with nothing distinctive needs the phone."""
+    """This crawl reached the site AND it names the business (a distinctive name word) or shows its
+    map-listing phone. Gate check (2026-11-07): 15 of 18 such "new website" signals were true; the misses
+    (a casino keeping the old name, a "brand revival" mockup, an aggregator) also copy the name and even the
+    phone, so new_domain is shown as evidence and does not score (signals.TIMING_KINDS)."""
     if result.status != "ok" or result.home is None:
         return False
     phone = _trusted_phone(business)

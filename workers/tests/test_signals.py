@@ -219,3 +219,10 @@ def test_enrich_site_records_site_reviews_and_size_uses_them(conn, workspace_id,
     pages["html"] = "<p>new site, no reviews widget</p>"
     run_enrich()
     assert signals.for_business(conn, bid) == []  # gone from the site: gone from the lead
+
+
+def test_a_new_domain_is_evidence_and_does_not_score():
+    """Phase 4 gate: new_domain precision 83 % (< 90 %), so it is shown but never moves Timing."""
+    domain = {**sig(days=10), "kind": "new_domain", "summary": "Website domain stitch.pk registered October 2026"}
+    r = score(BIZ, [], ["embroidery shop"], signals=[domain], now=NOW)
+    assert "timing" not in r.measured and r.total == score(BIZ, [], ["embroidery shop"], signals=[], now=NOW).total

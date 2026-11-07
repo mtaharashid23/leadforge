@@ -9,7 +9,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 # Kinds that say "now is a good time"; the others (reviews, closed) feed other dimensions.
-TIMING_KINDS = frozenset({"hiring", "new_listing", "new_domain", "site_changed", "new_company", "ads"})
+# Kinds that fill the score's Timing. new_domain is shown as evidence only: at the Phase 4 gate 15 of 18 were
+# true (83 %, below the 90 % bar), the misses being lapsed domains, mockups and aggregators that copy the name.
+TIMING_KINDS = frozenset({"hiring", "new_listing", "site_changed", "new_company", "ads"})
 
 
 def record(conn, workspace_id: int, business_id: int, kind: str, source: str, *, key: str, summary: str,

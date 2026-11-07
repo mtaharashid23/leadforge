@@ -93,12 +93,11 @@ def test_a_phone_taken_from_the_same_site_proves_nothing():
 
 
 def test_a_new_website_must_prove_it_is_theirs():
-    """Third gate pass: new_domain only when the crawl reached the site and it names the business."""
+    """new_domain only when the crawl reached the site and it names the business or shows its map-listing phone."""
     own = "<title>Fika – coffee &amp; cake in Clifton</title>"
     assert ownership.proves_business(_result(own), FIKA)
     assert not ownership.proves_business(_result("<title>Domain for sale</title>"), FIKA)
-    down = CrawlResult(status="unreachable", final_url=None, pages=[])
-    assert not ownership.proves_business(down, FIKA)
+    assert not ownership.proves_business(CrawlResult(status="unreachable", final_url=None, pages=[]), FIKA)
     generic = {**FIKA, "name": "Coffee Shop"}  # nothing distinctive: only the (non-website) phone can prove it
     assert not ownership.proves_business(_result(own), generic)
     assert ownership.proves_business(_result(own + "<p>0117 900 0000</p>"), generic)

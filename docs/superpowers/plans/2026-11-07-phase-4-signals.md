@@ -66,7 +66,8 @@
   - Live: token made in the UI → initialize, tools/list (4 tools, start_search hidden), list_searches, find_leads (Manchester, deliverable email: 35), get_lead, find_leads signal=closed (6), pipeline_summary; last-used shown; revoked in the UI → 401. The chat question itself is part of the Task 10 gate.
 
 ### Task 9: Meta Ad Library + IG Business Discovery (only with the user's Meta app)
-- [ ] Ask before building; behind flags.
+- [ ] Ask before building; behind flags. **Skipped by the user (2026-11-07): no Meta app yet; not built (no empty interfaces).**
 
 ### Task 10: Gate + docs + push
-- [ ] Live searches on new niches/cities; per-signal yield/precision report; MCP live question; record §35; push.
+- [x] Live searches on new niches/cities; per-signal yield/precision report; MCP live question; record §35; push.
+  - Result in spec §35: Gate 2 (MCP) pass; Gate 1 pass for Foursquare listings and Companies House, new_domain (83 %) and careers-page hiring (71 %) stay below 90 % and are evidence only. The gate found and fixed the Maps second-locale crash, hijacked-domain data, careers-page false positives, speed noise in change detection, Foursquare category synonyms and category text search.

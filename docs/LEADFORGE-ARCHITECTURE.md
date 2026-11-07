@@ -853,3 +853,33 @@ Whole current top tier (all 76 leads; 22 of them were in the training labels): 8
 - After the fit fix, without learning: both niches 17/23 = 74 % top vs 51 % rest; #12 55 % vs 32 %.
 
 Coverage bands were "insufficient" in every cell of both searches: Google and Foursquare/OSM share almost no businesses in these trades, so no estimate is claimed (correct behaviour; the boost still searched the capped cells harder).
+
+## 35. Phase 4 gate result (2026-11-07)
+
+Live searches run with Phase 4 code (new niches and cities each time): Riyadh food trucks (#15), Karachi furniture via Common Crawl (#18), Leeds florists (#19/#20), Manchester accountants (#21), Islamabad software houses (#22, Maps + OSM + Foursquare + Common Crawl), Abu Dhabi car rental (#23, re-run #26), Bristol cafes (#24), Rawalpindi bakeries (#25). 1,415 leads in all; 290 websites crawled.
+
+**Gate 1: yield and precision per signal connector.** Precision was checked by independent agents that saw only the signals and their evidence links (never this session's conclusions), in three rounds; the rules were tightened after rounds 1 and 2 (see bugs below), so the round-3 figures for hiring and new_domain are measured on the same leads the fixes were made for (in-sample). Foursquare dates were checked against the source data itself.
+
+| Connector | Yield | Precision | Verdict |
+|---|---|---|---|
+| new_listing (Foursquare `date_created` < 1 year) | 72 of 1,167 Foursquare leads (6.2 %) | 72/72 dates match the source (100 %). The claim is "listed on Foursquare in …", not "opened in …" | pass |
+| closed (Companies House: dissolved company, same name, exact postcode) | 9 of 444 UK leads (2.0 %) | 9/9 (100 %) | pass |
+| new_company (Companies House, incorporated < 1 year) | 2 of 444 UK leads (0.5 %) | 2/2 (100 %) | pass, small sample |
+| reviews (rating/review JSON-LD on the business's own site) | 2 of 290 crawled sites (0.7 %) | 3/3 (100 %); self-published markup, not visible text | pass, small sample |
+| new_domain (RDAP registration < 1 year) | 18 of 290 crawled sites (6.2 %) | round 1: 11/15; round 3: 15/18 (83 %), every date exact | **fail → evidence only, no longer scores Timing** |
+| hiring from a careers page (undated) | 11 of 290 crawled sites (3.8 %) | round 1: 6/16; round 2: 13/17; round 3: 10/14 (71 %). The misses are undated lists that have not changed for years and role-category cards | **fail; undated, so it never scored; shown as "undated" evidence** |
+| hiring from JobPosting JSON-LD / public ATS boards (dated) | none in the live searches | not measured | open |
+| site_changed (weekly watch) | 4 "went offline" (two failed checks) | not sampled | open |
+
+**Gate 2: a chat assistant answers a real question through the MCP server.** Question: "best 10 uniform shops in Lahore with email". The assistant was this agent, acting only as an MCP client over Streamable HTTPS with a read token made in the app (`list_searches` → `find_leads`), not Claude Desktop (installing it there would restart this session). First answer: 11 uniform shops, none with email, which surfaced a gap: `q` matched name and address only, so 2 shops filed under the category "Uniform store" were missed. After the fix: 13 uniform shops, 0 with a published email (3 have guessed role addresses that verification marked risky), all with phones and links; an independent count in the database gives the same 13 and 0. **Pass**, with the honest answer being "none have email". The real proof is still the user asking it in Claude Desktop.
+
+**Bugs the gate found and fixed:**
+- *Maps died for the second country in one worker process.* Each locale's engine started its own sync Playwright; the second one fails with "Sync API inside the asyncio loop". 12 cells of #23/#24 were dead (Abu Dhabi: 16 businesses). Now one Playwright + browser per process, one context per locale; the re-run found 65 (regression test with a real Chromium).
+- *Lapsed business domains bought by casino/spam sites.* LeadForge called them "new websites", read "188,799 reviews" off them, and had even stored the casino's phone as the business's. A site that redirects elsewhere or was re-registered within a year, and does not name the business, is now "unrelated": nothing is taken from it and earlier contacts and signals from it are removed (mail to such a domain reaches the new owner). A phone that came from the same website proves nothing. 6 such sites found.
+- *Careers-page "hiring" was culture copy.* Round 1: "Join our team / Apply now" pages, form-only pages and "our jobs are on LinkedIn". Round 2: page copy read as roles ("Crew-to-manager pathways", "Manchester Accountants", a benefits card "Fitness trainer"). Now a careers page counts only when it lists job titles (the text ends with a role word, singular, at most 6 words), skipping closed cards ("No longer accepting applications"), closed banners ("Internships closed"), benefit/perk/testimonial cards and fragments; a single role also needs an explicit "open positions / we're hiring". Undated pages that have not changed for years still pass; no rule can tell without a date.
+- *new_domain* now needs a reachable site that names the business (or shows its map-listing phone); an unreachable or unrelated site removes the signal. Requiring the phone was tried: it removed 9 true signals and the remaining false one (a mockup site that copies the phone too), so it was dropped.
+- *Website speed* ("slow") flipped between two crawls an hour apart and became "Fixed website problems: slow". Speed is no longer part of change detection.
+- *Foursquare files florists as "Flower Store"*, so "florist" found 1 of 25 in Leeds: preset trade synonyms now match Foursquare categories (whole phrases, never names).
+- *Lead text search* matches the category too (MCP and the leads table).
+
+**Verdict:** Gate 2 passes. Gate 1 passes for Foursquare listings and Companies House (and site reviews on a small sample); the two connectors that stay below 90 % (new domain 83 %, careers-page hiring 71 %) are shown as evidence and do not move scores. Measuring JobPosting/ATS hiring and the weekly watch needs searches where they occur.
