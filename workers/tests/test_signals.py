@@ -107,3 +107,78 @@ def test_enrich_site_records_hiring_signals_and_rescores(conn, workspace_id, mon
     assert got == {("site", "Hiring: Digitizer"), ("site", "Careers page says it is hiring")}
     b = conn.execute("SELECT score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()
     assert b["score_breakdown"]["dims"]["timing"] == 5 and "Digitizer" in b["score_breakdown"]["reasons"]["timing"]
+
+
+def test_a_signal_never_lowers_a_score():
+    """Review finding: a 30- or 100-day signal (Timing 4 or 3) averaged a lead with high other
+    dimensions down below the same lead with no signal."""
+    top = {**BIZ, "website": None, "enrich_note": "no website", "rating": 4.9, "review_count": 200}
+    contacts = [{"kind": "email", "verdict": "valid", "value": "a@b.pk"}]
+    base = score(top, contacts, ["embroidery shop"], now=NOW)
+    for days in (30, 100):
+        r = score(top, contacts, ["embroidery shop"], signals=[sig(days=days)], now=NOW)
+        assert r.total >= base.total, days
+    assert score(BIZ, [], ["embroidery"], signals=[sig(days=3)], now=NOW).total >= score(BIZ, [], ["embroidery"], now=NOW).total
+
+
+def test_expired_job_posts_stop_counting():
+    expired = {**sig(days=5), "data": {"valid_through": (NOW - timedelta(days=1)).isoformat()}}
+    assert score(BIZ, [], ["embroidery shop"], signals=[expired], now=NOW).parts["timing"] is None
+
+
+def test_same_evidence_keeps_its_first_date(conn, workspace_id):
+    """Sites that print today's date as datePosted on every page view must not look new forever."""
+    bid, _ = _business(conn, workspace_id)
+    first = datetime(2026, 9, 1, tzinfo=timezone.utc)
+    for when in (first, datetime(2026, 11, 6, tzinfo=timezone.utc)):
+        signals.record(conn, workspace_id, bid, "hiring", "site", key="jobposting:x", summary="Hiring: x", observed_at=when)
+    assert signals.for_business(conn, bid)[0]["observed_at"] == first
+
+
+def test_recrawl_removes_hiring_signals_that_are_gone(conn, workspace_id):
+    bid, _ = _business(conn, workspace_id)
+    for key in ("jobposting:a", "jobposting:b"):
+        signals.record(conn, workspace_id, bid, "hiring", "site", key=key, summary=key, observed_at=NOW)
+    signals.record(conn, workspace_id, bid, "new_listing", "fsq", key="fsq:1", summary="Listed", observed_at=NOW)
+    signals.replace_hiring(conn, workspace_id, bid, [{"source": "site", "key": "jobposting:b", "summary": "b", "observed_at": NOW,
+                                                     "evidence_url": None, "data": {}}])
+    assert {(s["kind"], s["summary"]) for s in signals.for_business(conn, bid)} == {("hiring", "b"), ("new_listing", "Listed")}
+
+
+def test_enrich_site_survives_a_broken_hiring_check(conn, workspace_id, monkeypatch):
+    from leadforge.enrich.crawl import CrawlResult, HomePage
+    from leadforge.jobs import enrich_site as es
+    from leadforge.runner.main import run_once
+
+    bid, _ = _business(conn, workspace_id)
+    conn.execute("UPDATE businesses SET website='https://stitch.test/', domain='stitch.test' WHERE id=%s", (bid,))
+    sid = conn.execute("SELECT search_id FROM search_business WHERE business_id=%s", (bid,)).fetchone()["search_id"]
+
+    def fake_crawl(url, region):
+        r = CrawlResult(status="ok", final_url="https://stitch.test/", pages=["https://stitch.test/"])
+        r.home = HomePage(html="<html><body>hi@stitch.test</body></html>", headers={}, cookies=set(), ttfb_ms=100, page_bytes=40)
+        r.extracted.emails = {"hi@stitch.test"}
+        return r
+
+    monkeypatch.setattr(es, "crawl_site", fake_crawl)
+    monkeypatch.setattr(es.audit, "tls_info", lambda host: None)
+    monkeypatch.setattr(es.hiring, "from_crawl", lambda r: 1 / 0)
+    conn.execute("INSERT INTO worker_jobs (workspace_id, search_id, type, payload, created_at, updated_at) VALUES (%s,%s,'enrich.site',%s,now(),now())",
+                 (workspace_id, sid, json.dumps({"search_id": sid, "business_id": bid})))
+    run_once(conn, "w1")
+    row = conn.execute("SELECT enrich_status, email FROM businesses WHERE id=%s", (bid,)).fetchone()
+    assert row["enrich_status"] == "done" and row["email"] == "hi@stitch.test"
+
+
+def test_decay_job_rescores_leads_whose_signals_are_ageing(conn, workspace_id):
+    from leadforge.runner.main import run_once
+    bid, params = _business(conn, workspace_id)
+    signals.record(conn, workspace_id, bid, "hiring", "site", key="k", summary="Hiring: x",
+                   observed_at=datetime.now(timezone.utc) - timedelta(days=3))
+    searches.rescore(conn, bid, params)
+    assert conn.execute("SELECT score_breakdown->'dims'->>'timing' AS t FROM businesses WHERE id=%s", (bid,)).fetchone()["t"] == "5"
+    conn.execute("UPDATE business_signals SET observed_at = now() - interval '60 days' WHERE business_id=%s", (bid,))
+    assert signals.queue_decay(conn) == 1 and signals.queue_decay(conn) == 0  # once a day
+    run_once(conn, "w1")
+    b = conn.execute("SELECT score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()["score_breakdown"]
+    assert b["dims"]["timing"] != 5 and "60 days ago" in b["reasons"]["timing"]  # stepped down (3, or not scored if 3 would lower it)

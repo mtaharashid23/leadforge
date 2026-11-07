@@ -13,7 +13,7 @@ from typing import Any
 from leadforge.common.terms import FILLER
 from leadforge.signals import TIMING_KINDS
 
-MODEL_VERSION = "v2"
+MODEL_VERSION = "v3"  # v3: Timing from dated buying signals
 WEIGHTS = {"fit": 25, "need": 25, "timing": 20, "reach": 15, "size": 15}
 TIERS = [(80, "strong"), (65, "promising"), (50, "plausible")]
 PROVISIONAL_BELOW = 0.6
@@ -141,8 +141,9 @@ def _timing(signals: list[dict] | None, now: datetime | None) -> tuple[int | Non
     best: tuple[int, str] | None = None
     for s in timing:
         at = s.get("observed_at")
-        if at is None:
-            continue
+        until = (s.get("data") or {}).get("valid_through")
+        if at is None or (until and str(until) < now.isoformat()):
+            continue  # undated, or a job post past its closing date
         days = max(0, (now - at).days)
         value = 5 if days <= 14 else 4 if days <= 45 else 3 if days <= 120 else None
         if value and (best is None or value > best[0]):
@@ -167,10 +168,21 @@ def score(biz: dict[str, Any], contacts: list[dict[str, Any]], keywords: list[st
         "reach": _reach(biz, contacts), "size": _size(biz),
     }
     parts = {k: v[0] for k, v in dims.items()}
+    reasons = {k: v[1] for k, v in dims.items()}
+
+    def total_of(keys: list[str]) -> int:
+        w = sum(WEIGHTS[k] for k in keys)
+        return round(sum(parts[k] / 5 * WEIGHTS[k] for k in keys) / w * 100) if w else 0
+
     measured = [k for k, v in parts.items() if v is not None]
+    total = total_of(measured)
+    if parts["timing"] is not None:
+        without = [k for k in measured if k != "timing"]
+        if total_of(without) > total:  # a buying signal only ever adds (renormalisation could average it down)
+            measured, total = without, total_of(without)
+            parts["timing"] = None
+            reasons["timing"] += " · kept as evidence, not scored: it would not raise this score"
     w_measured = sum(WEIGHTS[k] for k in measured)
-    total = round(sum(parts[k] / 5 * WEIGHTS[k] for k in measured) / w_measured * 100) if w_measured else 0
     confidence = round(w_measured / 100, 2)
     tier = next((name for floor, name in TIERS if total >= floor), "low")
-    return ScoreResult(total, parts, measured, confidence, tier, confidence < PROVISIONAL_BELOW,
-                       {k: v[1] for k, v in dims.items()})
+    return ScoreResult(total, parts, measured, confidence, tier, confidence < PROVISIONAL_BELOW, reasons)

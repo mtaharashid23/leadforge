@@ -141,6 +141,8 @@ const signalWhen = (iso) => {
     const days = Math.floor((Date.now() - new Date(iso)) / 86400000);
     return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days <= 60 ? `${days} days ago` : date(iso);
 };
+// Evidence links come from crawled sites: only ever render http(s) as a link (never javascript: etc.).
+const isWebLink = (url) => typeof url === 'string' && /^https?:\/\//i.test(url);
 const signalHost = (url) => {
     try {
         return new URL(url).hostname.replace(/^www\./, '');
@@ -252,7 +254,7 @@ async function run(action) {
                                     <p class="text-sm leading-snug [overflow-wrap:anywhere]">{{ sg.summary }}</p>
                                     <p class="mt-0.5 text-[11px] text-surface-500">
                                         {{ signalOf(sg.kind).label }} · {{ signalWhen(sg.observed_at) }} · found {{ date(sg.detected_at) }}
-                                        <template v-if="sg.evidence_url"> · <a :href="sg.evidence_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">{{ signalHost(sg.evidence_url) || 'source' }} <PhArrowSquareOut :size="11" weight="bold" /></a></template>
+                                        <template v-if="isWebLink(sg.evidence_url)"> · <a :href="sg.evidence_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">{{ signalHost(sg.evidence_url) || 'source' }} <PhArrowSquareOut :size="11" weight="bold" /></a></template>
                                     </p>
                                 </div>
                             </li>

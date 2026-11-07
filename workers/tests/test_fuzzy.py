@@ -205,3 +205,18 @@ def test_near_identical_osm_or_fsq_twins_auto_merge_but_google_twins_never(conn,
     assert count(conn, "SELECT count(*) AS n FROM businesses WHERE osm_id IS NOT NULL OR name = 'Media OnClick'") == 1
     assert count(conn, "SELECT count(*) AS n FROM businesses WHERE google_data_id IS NOT NULL") == 2
     assert count(conn, "SELECT count(*) AS n FROM business_aliases WHERE source = 'osm'") == 1  # second OSM id remembered
+
+
+def test_merge_keeps_the_merged_records_signals_and_unmerge_gives_them_back(conn, workspace_id, search):
+    """Review finding: business_signals were cascade-deleted with the merged business."""
+    from leadforge import signals
+    from leadforge.resolve import fuzzy
+
+    sid = search
+    a = add(conn, workspace_id, sid, maps(1, "Stitch House"))
+    b = add(conn, workspace_id, sid, osm(2, "Stitch House Embroidery", north_m=900))
+    signals.record(conn, workspace_id, b, "hiring", "site", key="k", summary="Hiring: digitizer")
+    log_id = fuzzy._merge(conn, workspace_id, a, b, mode="manual", score=1.0, search_id=sid, candidate_id=None, user_id=None)
+    assert [s["summary"] for s in signals.for_business(conn, a)] == ["Hiring: digitizer"]
+    fuzzy.unmerge(conn, workspace_id, log_id)
+    assert [s["summary"] for s in signals.for_business(conn, b)] == ["Hiring: digitizer"]

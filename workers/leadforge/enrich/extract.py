@@ -16,9 +16,10 @@ from leadforge.enrich import hiring
 _TLD = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)  # bundled snapshot, never fetches
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")
-# Bounded whitespace on purpose: an unbounded leading \s* is quadratic on long blank runs in page text.
-_AT_RE = re.compile(r"\s{0,3}[\[\(\{]\s{0,3}at\s{0,3}[\]\)\}]\s{0,3}", re.I)
-_DOT_RE = re.compile(r"\s{0,3}[\[\(\{]\s{0,3}(?:dot|punkt)\s{0,3}[\]\)\}]\s{0,3}", re.I)
+# The obfuscation token itself; whitespace around it is trimmed in _deobfuscate (a leading \s* in the
+# regex is quadratic on long blank runs, a bounded one misses pretty-printed HTML).
+_AT_RE = re.compile(r"[\[\(\{]\s{0,20}at\s{0,20}[\]\)\}]", re.I)
+_DOT_RE = re.compile(r"[\[\(\{]\s{0,20}(?:dot|punkt)\s{0,20}[\]\)\}]", re.I)
 _JUNK_EMAIL_PARTS = ("example.", "sentry", "wixpress", "@2x", "@3x", "u003e", "your@", "name@domain.")
 _ASSET_EXT = (
     ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".bmp", ".avif",
@@ -90,19 +91,42 @@ def _clean_email(raw: str) -> str | None:
     return e
 
 
+def _deobfuscate(text: str, token: re.Pattern, repl: str) -> str:
+    """Replace "[at]" / "(dot)" tokens and the whitespace on both sides, in one linear pass."""
+    out: list[str] = []
+    last = 0
+    for m in token.finditer(text):
+        seg = text[last:m.start()]
+        out.append((seg.lstrip() if out else seg).rstrip())
+        out.append(repl)
+        last = m.end()
+    tail = text[last:]
+    out.append(tail.lstrip() if out else tail)
+    return "".join(out)
+
+
 def _emails_in(text: str) -> set[str]:
-    """Emails in visible text. The regex runs only on a window around each "@" (64 chars before: the
-    longest legal local part; 255 after: the longest domain): scanning a whole page made long runs of
-    letters/digits quadratic and froze the worker on one site."""
-    text = _DOT_RE.sub(".", _AT_RE.sub("@", text))
+    """Emails in visible text. The regex runs only on spans around the "@" signs (64 chars before: the
+    longest legal local part; 255 after: the longest domain), overlapping spans merged: scanning a whole
+    page made long runs of letters/digits quadratic and froze the worker on one site."""
+    text = _deobfuscate(_deobfuscate(text, _AT_RE, "@"), _DOT_RE, ".")
     found: set[str] = set()
+    spans: list[list[int]] = []
     at = text.find("@")
     while at != -1:
-        window = text[max(0, at - 64): at + 256]
-        for m in EMAIL_RE.finditer(window):
-            if m.start() <= at - max(0, at - 64) < m.end() and (e := _clean_email(m.group())):
-                found.add(e)
+        lo, hi = max(0, at - 64), at + 256
+        if text.find(".", at + 1, hi) == -1:  # no domain dot after this "@": cannot be an email
+            at = text.find("@", at + 1)
+            continue
+        if spans and lo <= spans[-1][1]:
+            spans[-1][1] = hi
+        else:
+            spans.append([lo, hi])
         at = text.find("@", at + 1)
+    for lo, hi in spans:
+        for m in EMAIL_RE.finditer(text, lo, min(hi, len(text))):
+            if e := _clean_email(m.group()):
+                found.add(e)
     return found
 
 
@@ -200,6 +224,7 @@ def extract(html: str, base_url: str, region: str | None) -> Extracted:
         roots = data.get("@graph", [data]) if isinstance(data, dict) else data
         for item in _as_list(roots):
             if isinstance(item, dict):
+                item.setdefault("_lf_page", base_url)  # the page it came from (resolves relative URLs later)
                 out.jsonld.append(item)
         for d in _walk(data):
             for e in _as_list(d.get("email") or []):
@@ -233,14 +258,12 @@ def extract(html: str, base_url: str, region: str | None) -> Extracted:
         else:
             absolute = urljoin(base_url, href).split("#")[0]
             sp = urlsplit(absolute)
+            same_site = sp.scheme in ("http", "https") and _same_site(sp.hostname or "", base_host)
+            is_contact = same_site and (_CONTACT_RE.search(sp.path) or _CONTACT_RE.search(a.text() or ""))
             if board := hiring.ats_board(absolute):
                 out.ats_boards.add(board)
-            elif (
-                sp.scheme in ("http", "https")
-                and _same_site(sp.hostname or "", base_host)
-                and hiring.is_careers_link(sp.path, a.text() or "")
-            ):
-                if absolute not in out.careers_links:
+            elif same_site and not is_contact and hiring.is_careers_link(sp.path, a.text() or ""):
+                if absolute not in out.careers_links:  # contact links win: "Book a job" is a contact page
                     out.careers_links.append(absolute)
             elif (
                 sp.scheme in ("http", "https")

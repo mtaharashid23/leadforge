@@ -187,8 +187,9 @@ def crawl_site(
             result.pages.append(page_url)
             result.extracted.merge(extract(page_body, page_url, region))
 
-        # One careers/jobs page on top of the contact pages (hiring signals); the first one that answers.
-        for link in [] if blocked else result.extracted.careers_links:
+        # One careers/jobs page on top of the contact pages (hiring signals): the first that answers, and at
+        # most two tries, so a homepage listing many dead or PDF vacancy links costs little.
+        for link in [] if blocked else result.extracted.careers_links[:2]:
             if link in seen:
                 continue
             seen.add(link)

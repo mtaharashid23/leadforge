@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 
 from urllib.parse import urlsplit
@@ -19,6 +20,8 @@ from leadforge.runner.registry import handler
 from leadforge.runner.searches import load, rescore
 from leadforge.jobs import enrich_verify
 from leadforge.verify import dns
+
+log = logging.getLogger(__name__)
 
 # Role mailboxes guessed when a site publishes no email (spec §7 stage 6, §23.8: role addresses only).
 GUESS_LOCALS = ("info", "contact")
@@ -63,7 +66,13 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
     result = crawl_site(biz["website"], p["country"])
     ctx.heartbeat()
     # Hiring signals from the same crawl (+ one request per public ATS board it links to), before the write.
-    hiring_found = hiring.from_crawl(result) if result.status == "ok" else []
+    # Fail soft: a surprise here must never cost the lead its emails, phones and audit.
+    hiring_found: list[dict] | None = None
+    if result.status == "ok":
+        try:
+            hiring_found = hiring.from_crawl(result)
+        except Exception:  # noqa: BLE001
+            log.warning("hiring check failed for business %s", biz["id"], exc_info=True)
     ctx.heartbeat()
     ex = result.extracted
     src_url = result.final_url or biz["website"]
@@ -114,8 +123,7 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         sets["provenance"] = json.dumps(prov)
         assignments = ", ".join(f"{k} = %({k})s" for k in sets)
         conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
-        for sig in hiring_found:
-            signals.record(conn, ws, biz["id"], "hiring", sig["source"], key=sig["key"], summary=sig["summary"],
-                           observed_at=sig["observed_at"], evidence_url=sig["evidence_url"], data=sig["data"])
+        if hiring_found is not None:  # only a successful check may also clear hiring evidence that is gone
+            signals.replace_hiring(conn, ws, biz["id"], hiring_found)
         rescore(conn, biz["id"], p)
         queue_verify(conn, ws, job.search_id, biz["id"], "site")

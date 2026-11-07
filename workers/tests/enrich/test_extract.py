@@ -89,3 +89,33 @@ def test_email_search_stays_fast_on_long_text_without_emails():
         _emails_in(text)
         assert time.monotonic() - t < 1.0, text[:20]
     assert _emails_in("a" * 50_000 + " write to sales@stitch.pk or info [at] stitch [dot] pk " + "z" * 50_000) == {"sales@stitch.pk", "info@stitch.pk"}
+
+
+def test_obfuscated_emails_split_over_lines_are_found_again():
+    """Review finding: bounding the whitespace around [at]/[dot] (to stop a slow path) lost
+    pretty-printed forms that the old code found."""
+    from leadforge.enrich.extract import _emails_in
+
+    assert _emails_in("info\n            [at]\n            plumb.co.uk") == {"info@plumb.co.uk"}
+    assert _emails_in("info    [at]    site    [dot]    com") == {"info@site.com"}
+    assert _emails_in("info\n\n\n\n(at)\nsite.com") == {"info@site.com"}
+
+
+def test_email_search_stays_fast_on_pages_dense_with_at_signs():
+    import time
+
+    from leadforge.enrich.extract import _emails_in
+
+    for text in (("a" * 20 + "@") * 90_000, "a@" * 500_000, ("a" * 64 + "@") * 30_000):
+        t = time.monotonic()
+        _emails_in(text)
+        assert time.monotonic() - t < 3.0, text[:30]
+
+
+def test_contact_links_win_over_careers_words():
+    """Review finding: "Book a job" (trades sites) was taken as a careers link, so the contact page was
+    never crawled and its emails were lost."""
+    html = '<a href="/careers">Careers</a><a href="/contact">Book a job</a><a href="/request-a-job">Request a job</a><a href="/join-us">Join us</a>'
+    ex = extract(html, "https://plumb.test/", "GB")
+    assert "https://plumb.test/contact" in ex.contact_links
+    assert ex.careers_links == ["https://plumb.test/careers", "https://plumb.test/join-us"]

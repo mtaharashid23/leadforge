@@ -246,7 +246,7 @@ def test_enrich_site_stores_contacts_and_rescores(conn, leads_search, monkeypatc
     b = conn.execute("SELECT email, email_verdict, phone_verdict, enrich_status, score, score_breakdown FROM businesses").fetchone()
     assert b["email"] == "hello@care1.pk" and b["enrich_status"] == "done"
     assert b["email_verdict"] == "likely_valid" and b["phone_verdict"] == "plausible"
-    assert b["score_breakdown"]["dims"]["reach"] == 4 and b["score_breakdown"]["model"] == "v2"
+    assert b["score_breakdown"]["dims"]["reach"] == 4 and b["score_breakdown"]["model"] == "v3"
     c = conn.execute("SELECT verdict, confidence, verify_detail FROM business_contacts WHERE kind='email'").fetchone()
     assert c["verdict"] == "likely_valid" and c["verify_detail"]["mode"] == "dns"
     kinds = {r["kind"] for r in conn.execute("SELECT kind FROM business_contacts")}

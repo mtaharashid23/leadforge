@@ -226,6 +226,10 @@
           "type": "integer"
         }
       }
+    },
+    "signals.decay": {
+      "description": "Once a day per workspace (queued by the worker loop, idempotency key per date): rescore leads with a buying signal from the last 130 days so Timing steps down as signals age.",
+      "payload": {}
     }
   }
 }

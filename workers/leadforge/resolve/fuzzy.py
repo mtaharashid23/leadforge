@@ -305,6 +305,9 @@ def _merge(conn: psycopg.Connection, ws: int, survivor_id: int, merged_id: int, 
         "merged_searches": [r["search_id"] for r in conn.execute("SELECT search_id FROM search_business WHERE business_id = %s", (merged_id,))],
         "survivor_searches": [r["search_id"] for r in conn.execute("SELECT search_id FROM search_business WHERE business_id = %s", (survivor_id,))],
         "repointed_aliases": [r["id"] for r in conn.execute("SELECT id FROM business_aliases WHERE business_id = %s", (merged_id,))],
+        "merged_signals": [r["j"] for r in conn.execute("SELECT to_jsonb(g) AS j FROM business_signals g WHERE business_id = %s", (merged_id,))],
+        "survivor_signal_keys": [[r["kind"], r["source"], r["evidence_key"]] for r in conn.execute(
+            "SELECT kind, source, evidence_key FROM business_signals WHERE business_id = %s", (survivor_id,))],
         "superseded_candidates": [],
         "changed": {},
     }
@@ -357,6 +360,11 @@ def _merge(conn: psycopg.Connection, ws: int, survivor_id: int, merged_id: int, 
     conn.execute("""INSERT INTO search_business (search_id, business_id) SELECT search_id, %s FROM search_business
                      WHERE business_id = %s ON CONFLICT DO NOTHING""", (survivor_id, merged_id))
     conn.execute("UPDATE business_aliases SET business_id = %s WHERE business_id = %s", (survivor_id, merged_id))
+    conn.execute("""INSERT INTO business_signals (workspace_id, business_id, kind, source, evidence_key, observed_at, detected_at,
+                                                  evidence_url, summary, data)
+                    SELECT workspace_id, %s, kind, source, evidence_key, observed_at, detected_at, evidence_url, summary, data
+                      FROM business_signals WHERE business_id = %s
+                    ON CONFLICT (business_id, kind, source, evidence_key) DO NOTHING""", (survivor_id, merged_id))
     sup = conn.execute(
         """UPDATE merge_candidates SET status = 'superseded', updated_at = now()
             WHERE workspace_id = %s AND status = 'pending' AND id IS DISTINCT FROM %s
@@ -449,6 +457,13 @@ def unmerge(conn: psycopg.Connection, workspace_id: int, merge_log_id: int) -> b
         for c in snap["merged_contacts"]:
             conn.execute("INSERT INTO business_contacts SELECT * FROM jsonb_populate_record(NULL::business_contacts, %s::jsonb) ON CONFLICT DO NOTHING",
                          (json.dumps(c, default=str),))
+        survivor_had = {tuple(k) for k in snap.get("survivor_signal_keys", [])}
+        for g in snap.get("merged_signals", []):  # older snapshots have none
+            conn.execute("INSERT INTO business_signals SELECT * FROM jsonb_populate_record(NULL::business_signals, %s::jsonb) ON CONFLICT DO NOTHING",
+                         (json.dumps(g, default=str),))
+            if (g["kind"], g["source"], g["evidence_key"]) not in survivor_had:
+                conn.execute("DELETE FROM business_signals WHERE business_id = %s AND kind = %s AND source = %s AND evidence_key = %s",
+                             (survivor, g["kind"], g["source"], g["evidence_key"]))
         survivor_before = {(c["kind"], c["value"]): c for c in snap["survivor_contacts"]}
         for c in snap["merged_contacts"]:
             key = (c["kind"], c["value"])

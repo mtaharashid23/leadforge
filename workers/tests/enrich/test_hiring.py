@@ -95,3 +95,54 @@ def test_crawler_opens_one_careers_page_beyond_the_contact_pages():
     assert "https://stitch.test/jobs" not in r.pages  # one careers page only
     kinds = {s["summary"] for s in hiring.from_crawl(r, now=datetime(2026, 11, 7, tzinfo=timezone.utc))}
     assert kinds == {"Hiring: Embroidery machine operator", "Careers page says it is hiring"}
+
+
+def test_evidence_links_are_http_only_and_absolute():
+    """Review finding: a JobPosting url like javascript:... was stored and rendered as a link."""
+    evil = json.dumps({"@type": "JobPosting", "title": "Plumber", "datePosted": "2026-11-01", "url": "javascript:alert(document.domain)"})
+    rel = json.dumps({"@type": "JobPosting", "title": "Tailor", "datePosted": "2026-11-01", "url": "/jobs/tailor"})
+    ex = extract(f'<script type="application/ld+json">{evil}</script><script type="application/ld+json">{rel}</script>',
+                 "https://stitch.test/careers", "PK")
+    by = {s["data"]["title"]: s for s in hiring.from_extracted(ex, careers=None, now=datetime(2026, 11, 7, tzinfo=timezone.utc))}
+    assert by["Plumber"]["evidence_url"] == "https://stitch.test/careers"  # falls back to the page it was found on
+    assert by["Tailor"]["evidence_url"] == "https://stitch.test/jobs/tailor"
+
+
+def test_odd_ats_answers_never_raise_and_evidence_is_the_public_board():
+    def ats(req):
+        if req.url.host == "boards-api.greenhouse.io":
+            return httpx.Response(200, json={"jobs": None})
+        if req.url.host == "api.ashbyhq.com":
+            return httpx.Response(200, json=[])
+        if req.url.host == "apply.workable.com":
+            return httpx.Response(200, json={"jobs": [{"title": "Cutter", "updated_at": "2026-11-05"}, "junk"]})
+        return httpx.Response(200, json={"jobs": [{"title": "X", "updated_at": "2026-11-05T00:00:00Z"}]})
+
+    t = httpx.MockTransport(ats)
+    assert hiring.fetch_board("greenhouse", "a", transport=t) is None
+    assert hiring.fetch_board("ashby", "a", transport=t) is None
+    wk = hiring.fetch_board("workable", "stitch", transport=t)
+    assert wk["count"] == 1 and wk["newest"] is None  # only "published" dates count, not "updated"
+    assert wk["board_url"] == "https://apply.workable.com/stitch/"
+
+
+def test_careers_phrases_that_are_not_hiring():
+    for text in ("<p>No job too small! Apply now for a free quote.</p>", "<p>Check vacancy for rooms this weekend.</p>",
+                 "<p>مطلوب: free delivery</p>"):
+        assert hiring.careers_signal("https://x.test/careers", text) is None, text
+
+
+def test_crawler_tries_at_most_two_careers_links():
+    tried = []
+
+    def site(req):
+        p = req.url.path
+        if p == "/robots.txt":
+            return httpx.Response(404)
+        if p == "/":
+            return httpx.Response(200, headers=HTML, text="".join(f'<a href="/vacancies/{i}">Vacancies {i}</a>' for i in range(30)))
+        tried.append(p)
+        return httpx.Response(404)
+
+    crawl.crawl_site("https://stitch.test/", "PK", transport=httpx.MockTransport(site), min_interval=0, sleep=lambda s: None)
+    assert len(tried) <= 2
