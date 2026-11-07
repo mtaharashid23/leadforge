@@ -17,7 +17,7 @@ merges duplicates into one record per business, checks the contacts and ranks wh
 ![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20PostGIS-336791?style=flat-square&logo=postgresql&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-installable-d9622c?style=flat-square&logo=pwa&logoColor=white)
-![Status](https://img.shields.io/badge/status-Phase%203%20complete-17171b?style=flat-square)
+![Status](https://img.shields.io/badge/status-Phase%204%20complete-17171b?style=flat-square)
 
 <br />
 
@@ -91,7 +91,13 @@ Lead tools rent you someone else's database, charge per contact, and still miss 
 | Pipeline board, saved searches on a schedule with new-only, notifications | **Shipped** |
 | Openers (template, or AI), coverage boost for weak cells | **Shipped** |
 | Exports: CSV/XLSX, signed webhook, Google Sheets (Apps Script), HubSpot, Pipedrive, Instantly | **Shipped** |
-| Intent signals: Meta Ad Library, hiring posts, Common Crawl, review mining | Phase 4 |
+| Buying signals with dated evidence links: hiring (job posts, public ATS boards, careers pages), newly listed (Foursquare / OSM), new website (RDAP), reviews on the business's own site; they fill the score's Timing with age decay | **Shipped** |
+| Website watch for pipeline leads (weekly re-crawl, "what changed" in the bell) | **Shipped** |
+| Common Crawl discovery: business websites on country domains (.pk, .ae, .co.uk…) the map sources miss, verified by our own crawl; Shopify-store filter | **Shipped** |
+| Companies House (UK, your free key): legal name, status, industry codes, new and dissolved companies | **Shipped** |
+| Site ownership guard: lapsed business domains now run by someone else are ignored and their old contacts removed | **Shipped** |
+| MCP server: ask Claude Desktop / Claude Code about your leads (per-workspace tokens, read or read + start searches) | **Shipped** |
+| Meta Ad Library / Instagram signals | Not built (needs your own Meta app) |
 
 ## Architecture
 
@@ -180,6 +186,10 @@ Foursquare OS Places (optional, free): accept the dataset terms on Hugging Face,
 
 Free AI (optional; everything works without it): put `LLM_MODE=api` plus a free `GROQ_API_KEY` (console.groq.com) and/or `GEMINI_API_KEY` (aistudio.google.com) in `.env`, or `LLM_MODE=local` with `LOCAL_LLM_URL=http://host.docker.internal:11434/v1` for Ollama. Then restart the worker. AI adds keyword suggestions, a fit check for leads the rules are unsure about, and AI-written openers; emails and phone numbers are removed before any text leaves your machine.
 
+Companies House (optional, UK only): a free key from developer.company-information.service.gov.uk (application type "Live", key type "REST") in `.env` as `COMPANIES_HOUSE_API_KEY=...`, then restart the worker. UK leads get their registered company; off when empty.
+
+AI assistants (MCP): Integrations → AI assistants → Create token. The token is shown once with ready-to-paste setup for Claude Code (`claude mcp add --transport http …`) and Claude Desktop (`mcp-remote`). Endpoint: `https://lead-finder-tool.test/mcp`. A token sees only the workspace it was made in and works on `/mcp` only.
+
 Test database: `php artisan migrate --env=testing` (`.env.testing` points only at `leadforge_test`). Never run `migrate:fresh` without checking which database it targets.
 </details>
 
@@ -210,9 +220,10 @@ Laravel: auth, RBAC, tenant isolation, job creation, SSE stream, status counts. 
 app/                 Laravel: actions, controllers, models, permissions
 resources/js/        Vue SPA: views, components, composables, theme, service worker
 database/            migrations (single owner of the schema), seeders
-workers/leadforge/   Python: job runner, queue, handlers (connectors land here)
+app/Mcp/             MCP server and its tools (AI assistants)
+workers/leadforge/   Python: job runner, queue, connectors (maps, osm, fsq, cc, registry), enrichment, signals, scoring
 contracts/           Laravel ↔ worker contract (job types, statuses)
-docs/                architecture spec, research notes, phase plans, screenshots
+docs/                architecture spec, STATUS (open items), HOME-PC-SETUP, agent notes, research, phase plans, screenshots
 docker/              Postgres init (PostGIS, pg_trgm, test DB)
 ```
 
@@ -223,8 +234,10 @@ docker/              Postgres init (PostGIS, pg_trgm, test DB)
 | **0 — Foundations** ✓ | Auth, RBAC, tenancy, Postgres queue, Python runner, live progress, Forge UI, PWA, CI | UI job → worker → live progress → done |
 | **1 — Maps + OSM + crawl** ✓ | Own Maps engine, OSM connector, site crawler, exact dedupe, leads table, CSV export, suppression | ≥ 500 deduped leads for one niche × city, ≥ 95% field accuracy |
 | **2 — Contactable + coverage** ✓ | Email verifier, discovery, tech detect, audit, FSQ, own Overpass, fuzzy dedupe, coverage map, Maps Full mode | Verifier ≥ 95% on golden corpus, dedupe precision ≥ 98% |
-| 3 — Intelligence | Niche profiles, AI expansion, scoring + feedback, pipeline, schedules, exports | Top-tier keep rate ≥ 60% |
-| 4 — Signals | Ad Library, hiring posts, Common Crawl, Brave, Companies House, review mining, registries, MCP server | Per-signal yield and precision report |
+| **3 — Intelligence** ✓ | Niche profiles, AI expansion, scoring + feedback, pipeline, schedules, exports | Top-tier keep rate ≥ 60% (passed at 95% confidence) |
+| **4 — Signals** ✓ | Hiring, new listings, new websites, reviews, website watch, Common Crawl, Companies House, MCP server (Meta skipped) | Per-signal yield and precision report (spec §35) |
+
+Where things stand and every open item: [`docs/STATUS.md`](docs/STATUS.md). Moving to another PC: [`docs/HOME-PC-SETUP.md`](docs/HOME-PC-SETUP.md).
 
 ## Responsible use
 

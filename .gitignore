@@ -41,3 +41,6 @@ __pycache__/
 
 # Downloaded datasets (Foursquare extracts etc.)
 workers/data/
+
+# Files to carry by hand to another machine (DB backup); never commit
+_home-pc-transfer/
