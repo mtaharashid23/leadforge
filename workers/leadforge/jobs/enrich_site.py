@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from leadforge import signals
-from leadforge.enrich import audit, fingerprint, hiring, rdap, reviews, tech
+from leadforge.enrich import audit, fingerprint, hiring, ownership, rdap, reviews, tech
 from leadforge.enrich.crawl import crawl_site
 from leadforge.jobs.common import queue_verify
 from leadforge.resolve import normalize
@@ -48,6 +48,28 @@ def _accepts_mail(conn, domain: str) -> bool:
         return dns.cached_profile(conn, domain, enrich_verify.get_resolver()).accepts_mail
     except dns.LookupFailed:
         return False
+
+
+def _forget_site(conn, biz: dict, reason: str, *, watch: bool) -> None:
+    """The website is no longer the business's own (a lapsed domain now selling casino links): nothing from
+    it may stand. Mail to that domain would reach the new owner, so its contacts go too."""
+    log.info("business %s: %s", biz["id"], reason)
+    prov = dict(biz["provenance"] or {})
+    sets = {"enrich_status": "skipped", "enrich_note": "unrelated_site", "tech": "[]", "site_audit": "{}"}
+    for col in ("email", "phone_e164"):
+        if (prov.get(col) or {}).get("source") == "website" or (col == "email" and biz["email"] and biz["domain"]
+                                                                  and biz["email"].endswith("@" + biz["domain"])):
+            sets[col] = None
+            sets["email_verdict" if col == "email" else "phone_verdict"] = None
+            prov.pop(col, None)
+    sets["provenance"] = json.dumps(prov)
+    with conn.transaction():
+        conn.execute("""DELETE FROM business_signals WHERE business_id = %s
+                          AND (source IN ('site', 'rdap', 'watch') OR source LIKE 'ats:%%')""", (biz["id"],))
+        conn.execute("DELETE FROM business_contacts WHERE business_id = %s AND source IN ('website', 'guess')", (biz["id"],))
+        assignments = ", ".join(f"{k} = %({k})s" for k in sets)
+        conn.execute(f"UPDATE businesses SET {assignments}, site_fingerprint = NULL, updated_at = now()"
+                     + (", watch_checked_at = now()" if watch else "") + " WHERE id = %(id)s", {**sets, "id": biz["id"]})
 
 
 @handler("enrich.site")
@@ -98,10 +120,15 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
 
     guesses: list[str] = []
     site_domain = biz["domain"] or normalize.domain(biz["website"])
+    registered = None
     try:  # warm the RDAP cache outside the write (one public request per domain, cached 180 days)
-        rdap.registered_at(conn, site_domain or "")
+        registered = rdap.registered_at(conn, site_domain or "")
     except Exception:  # noqa: BLE001 - a registry hiccup must not cost the lead its contacts
         log.warning("rdap lookup failed for %s", site_domain, exc_info=True)
+    if reason := ownership.unrelated_reason(result, dict(biz), registered):
+        _forget_site(conn, biz, reason, watch=bool(job.payload.get("watch")))
+        rescore(conn, biz["id"], p)
+        return
     if result.status == "ok" and not ex.emails and site_domain and not _known_email(conn, biz["id"]) and _accepts_mail(conn, site_domain):
         guesses = [g for g in (f"{loc}@{site_domain}" for loc in GUESS_LOCALS) if not is_suppressed(conn, ws, [("email", g)])]
 
@@ -146,8 +173,12 @@ def enrich_site(ctx: Ctx, job: Job) -> None:
         conn.execute(f"UPDATE businesses SET {assignments}, updated_at = now() WHERE id = %(id)s", {**sets, "id": biz["id"]})
         if hiring_found is not None:  # only a successful check may also clear hiring evidence that is gone
             signals.replace_hiring(conn, ws, biz["id"], hiring_found)
-        if site_domain:
+        # "New website" only when this crawl SHOWS the site is theirs (gate check: lapsed domains bought by
+        # resellers, mockup sites and unreachable ones carried old-owner registration dates).
+        if site_domain and ownership.proves_business(result, dict(biz)):
             signals.from_domain(conn, ws, biz["id"], site_domain)  # answered from the cache warmed above
+        else:
+            conn.execute("DELETE FROM business_signals WHERE business_id = %s AND kind = 'new_domain' AND source = 'rdap'", (biz["id"],))
         if result.status == "ok":
             signals.replace_site_reviews(conn, ws, biz["id"], reviews.from_jsonld(ex.jsonld, src_url))
         rescore(conn, biz["id"], p)

@@ -46,3 +46,13 @@ def test_summary_is_short_and_says_how_many_more():
     assert fp.summary(["A", "B", "C", "D"]) == "A; B (+2 more)"
     long = fp.summary(["x" * 300])
     assert len(long) <= 200 and long.endswith("…")
+
+
+def test_page_speed_is_not_a_website_change():
+    """Gate check: "Fixed website problems: slow" between two crawls an hour apart was network noise."""
+    slow = fp.make(True, "<title>A</title>", [], {"issues": ["slow", "no_https"]})
+    fast = fp.make(True, "<title>A</title>", [], {"issues": ["no_https"]})
+    assert slow["issues"] == ["no_https"]
+    assert fp.diff(slow, fast)[0] == []
+    stored_before_the_fix = {**fast, "issues": ["no_https", "slow"]}
+    assert fp.diff(stored_before_the_fix, fast)[0] == []

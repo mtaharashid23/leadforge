@@ -10,6 +10,9 @@ import re
 from selectolax.parser import HTMLParser
 
 _SITE_TECH = ("cms", "builder", "ecommerce")
+# Measured per visit, so they flip with network noise (gate check: "Fixed website problems: slow" between two
+# crawls an hour apart). Not a change in the website itself.
+_VOLATILE_ISSUES = frozenset({"slow"})
 _WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 
@@ -25,7 +28,7 @@ def make(ok: bool, home_html: str | None = None, tech_found: list[dict] | None =
         "ok": True,
         "title": title,
         "builder": sorted({t["name"] for t in tech_found or [] if t.get("category") in _SITE_TECH}),
-        "issues": sorted((site_audit or {}).get("issues") or []),
+        "issues": sorted(i for i in (site_audit or {}).get("issues") or [] if i not in _VOLATILE_ISSUES),
         "emails": sorted(emails or []),
         "phones": sorted(phones or []),
         "fails": 0,
@@ -61,7 +64,7 @@ def diff(old: dict | None, new: dict) -> tuple[list[str], dict]:
         added = [c for c in new["emails"] if c not in (old.get("emails") or [])] + \
                 [c for c in new["phones"] if c not in (old.get("phones") or [])]
         changes += [f"New contact published: {c}" for c in added[:3]]
-        fixed = [i for i in old.get("issues") or [] if i not in new["issues"]]
+        fixed = [i for i in old.get("issues") or [] if i not in new["issues"] and i not in _VOLATILE_ISSUES]  # old fingerprints may still hold "slow"
         if fixed:
             changes.append("Fixed website problems: " + ", ".join(i.replace("_", " ") for i in fixed[:4]))
     return changes, new

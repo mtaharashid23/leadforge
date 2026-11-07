@@ -157,7 +157,7 @@ const anyFilter = computed(() => visibleChips.value.some((c) => filters[c.key]) 
                     <div class="flex flex-wrap items-center gap-2">
                         <div class="relative w-full sm:w-auto">
                             <PhMagnifyingGlass :size="16" weight="light" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-                            <input v-model="filters.q" type="search" class="lf-input h-9 w-full !pl-9 sm:w-52" placeholder="Search name or address" aria-label="Search leads" />
+                            <input v-model="filters.q" type="search" class="lf-input h-9 w-full !pl-9 sm:w-52" placeholder="Search name, category, address" aria-label="Search leads" />
                         </div>
                         <Select v-model="filters.sort" :options="SORTS" option-label="label" option-value="value" class="h-9 w-40" aria-label="Sort leads" />
                         <template v-if="auth.can('exports.run')">

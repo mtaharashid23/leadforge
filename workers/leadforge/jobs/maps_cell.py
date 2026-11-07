@@ -7,6 +7,7 @@ import logging
 
 from leadforge import profiles
 from leadforge.connectors.maps import grid
+from leadforge.connectors.maps import engine as engine_mod
 from leadforge.connectors.maps.engine import MapsEngine
 from leadforge.jobs.common import after_upsert
 from leadforge.jobs.orchestrate import enqueue_cell
@@ -27,7 +28,7 @@ _engines: dict[tuple[str, str], MapsEngine] = {}
 
 
 def get_engine(hl: str, gl: str) -> MapsEngine:
-    """One browser per worker process and locale, reused across jobs."""
+    """One browser context per locale, all in the worker's one shared browser, reused across jobs."""
     key = (hl, gl)
     if key not in _engines:
         engine = MapsEngine(hl=hl, gl=gl)
@@ -37,13 +38,17 @@ def get_engine(hl: str, gl: str) -> MapsEngine:
 
 
 def drop_engines() -> None:
-    """Close every browser session; the next job starts a fresh one."""
+    """Close every browser session and the shared browser; the next job starts a fresh one."""
     for engine in list(_engines.values()):
         try:
             engine.close()
         except Exception:  # noqa: BLE001
             pass
     _engines.clear()
+    try:
+        engine_mod.shutdown()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 atexit.register(drop_engines)

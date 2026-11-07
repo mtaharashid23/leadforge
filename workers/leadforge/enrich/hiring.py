@@ -1,7 +1,7 @@
 """Hiring signals (spec §10 Timing, §4.2 jobs_signals): from the business's own website only.
 
 1. JobPosting JSON-LD on any crawled page (dated by datePosted; expired posts skipped).
-2. A careers/jobs page the crawler found, when its text says the business is hiring (undated).
+2. A careers/jobs page the crawler found, when it lists at least one role and says hiring/apply (undated).
 3. A public ATS job board linked from the site (Greenhouse, Lever, Ashby, Workable): their public JSON is
    meant for embedding job lists on company sites; one request per board, dated by the newest posting.
 """
@@ -24,12 +24,83 @@ _WORDS = (r"careers?|jobs|vacanc(?:y|ies)|hiring|join-?us|join-?our-?team|work-?
 _CAREERS_PATH = re.compile(rf"(?:^|[/_-])(?:{_WORDS})(?:$|[/_.-])", re.I)
 _CAREERS_TEXT = re.compile(rf"\b(?:{_WORDS})\b|وظائف|توظيف|ملازمت|نوکری|نوكري", re.I)
 
-# Phrases that mean "we are hiring" on a careers page. Not "apply now" or "vacancy" alone (quotes, hotel rooms)
-# and not "مطلوب" alone ("wanted/required" in any context).
+# A careers page counts only when it LISTS a role. Gate check (2026-11-07): culture pages ("Join our team",
+# "Explore opportunities", "Apply now"), form-only pages and "our jobs are on LinkedIn" pages said "hiring"
+# for 10 of 16 sampled careers signals. Now: a short heading/list/link text that names a job title, plus a
+# hiring or apply phrase on the page, and no "no vacancies" text.
 _HIRING = re.compile(r"we(?:'|’)?re hiring|we are hiring|now hiring|join our team|open positions|open roles|current openings"
-                     r"|job openings|(?:current|job|open) vacancies|vacancies available|we(?:'|’)?re looking for"
-                     r"|ملازمت|نوکری|وظائف شاغرة|انضم إلى فريقنا", re.I)
-_NOT_HIRING = re.compile(r"no (?:open |current )?(?:positions|openings|vacancies)|not (?:currently )?hiring|no jobs", re.I)
+                     r"|job openings|(?:current|job|open) vacancies|vacancies available|we(?:'|’)?re looking for|apply"
+                     r"|ملازمت|نوکری|وظائف شاغرة|انضم إلى فريقنا|قدم الآن", re.I)
+_NOT_HIRING = re.compile(r"no (?:open |current )?(?:positions|openings|vacancies|roles)|not (?:currently )?hiring|no jobs"
+                         r"|(?:jobs|vacancies|openings) (?:are )?(?:posted|listed|advertised) on", re.I)
+_ROLE = re.compile(
+    r"\b(?:manager|engineer|developer|programmer|designer|architect|analyst|accountant|bookkeeper|auditor|chef|cook"
+    r"|cashier|barista|waiter|waitress|bartender|server|host(?:ess)?|kitchen porter|dishwasher|driver|courier|rider"
+    r"|technician|mechanic|electrician|plumber|welder|carpenter|painter|operator|assistant|receptionist|secretary"
+    r"|administrator|officer|executive|associate|specialist|consultant|coordinator|supervisor|director|head of"
+    r"|representative|recruiter|intern|trainee|apprentice|nurse|doctor|dentist|hygienist|pharmacist"
+    r"|therapist|teacher|tutor|instructor|trainer|stylist|beautician|cleaner|housekeeper|security guard|clerk|tailor|seamstress"
+    r"|crew member|team member|sales ?(?:person|man|woman|rep))$", re.I)  # the title ENDS with the role, singular
+_ROLE_TAGS = "h1, h2, h3, h4, h5, h6, li, a, td, dt, strong, b"
+# A title is the part before a location/department/note: "QA Specialist – Mobile Apps", "Tax Manager (Private client)"
+_TITLE_SPLIT = re.compile(r"\s+[–—-]\s+|[(:|/,]")
+# Said only when a page has a single role: "Fitness trainer" alone in a benefits list is not an opening.
+_EXPLICIT = re.compile(r"we(?:'|’)?re hiring|we are hiring|now hiring|open positions|open roles|current openings|job openings"
+                       r"|(?:current|job|open) vacancies|vacancies available|وظائف شاغرة", re.I)
+
+
+# Third gate pass: closed cards ("No longer accepting applications"), closed banners ("Summer Internships
+# Closed"), roles listed under a benefits heading ("Fitness trainer"), banner lead-ins and sentence fragments.
+_CLOSED_PAGE = re.compile(r"\b(?:internships?|applications|hiring|recruitment|positions?|vacanc(?:y|ies)|openings?)"
+                          r" (?:are |is |now |currently )?closed\b", re.I)
+_CLOSED_CARD = re.compile(r"no longer accepting|applications? (?:are )?closed|position (?:has been )?filled|\bexpired\b", re.I)
+_NOT_ROLES_SECTION = re.compile(r"benefit|perk|why (?:work|join)|what we offer|our (?:culture|values)|life at", re.I)
+_LEAD_IN = re.compile(r"^(?:we(?:'|’)?re hiring|we are hiring|now hiring|hiring|vacancy|opening)\b[\s:!-]*", re.I)
+_NOT_TITLE_START = {"as", "for", "with", "to", "and", "or", "preferably", "like", "a", "an", "our", "your", "if"}
+
+
+def _title(text: str) -> str | None:
+    """The job title in a heading/list/link text, or None: "Barista – Clifton" → "Barista"; "Manchester
+    Accountants" (a service), "Crew-to-manager pathways", "Internships and placements" → None."""
+    for part in _TITLE_SPLIT.split(text):
+        part = _LEAD_IN.sub("", part.strip(" .!?*•·")).strip()
+        words = part.split()
+        if not words or not words[0][:1].isupper() or words[0].lower() in _NOT_TITLE_START:
+            continue  # "preferably as PHP Developer" is a fragment of a requirement, not a title
+        if len(words) <= 6 and _ROLE.search(part):
+            return part
+    return None
+
+
+_PERKS_CLASS = re.compile(r"benefit|perk|testimonial|team-?member|people", re.I)
+
+
+def _in_perks_card(node) -> bool:
+    """Inside a card the page itself calls a benefit/perk/testimonial (live: Arbisoft's "Fitness trainer"
+    sat in a `benefitItemCard`)."""
+    for _ in range(4):
+        node = node.parent
+        if node is None:
+            return False
+        if _PERKS_CLASS.search(node.attributes.get("class") or ""):
+            return True
+    return False
+
+
+def _closed_card(node) -> bool:
+    """The role's own card says it is closed (up to three levels up, while the card stays small)."""
+    for _ in range(3):
+        node = node.parent
+        if node is None:
+            return False
+        if len(node.css("h1, h2, h3, h4, h5, h6, li")) > 1:
+            return False  # this is the list of cards, not the role's own card
+        text = node.text(separator=" ")
+        if len(text) > 600:
+            return False
+        if _CLOSED_CARD.search(text):
+            return True
+    return False
 
 _ATS = (
     ("greenhouse", re.compile(r"^(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io$")),
@@ -89,14 +160,33 @@ def safe_url(url: Any, base: str | None) -> str | None:
     return absolute if urlsplit(absolute).scheme in ("http", "https") and urlsplit(absolute).hostname else None
 
 
+def listed_roles(tree: HTMLParser) -> list[str]:
+    """Short heading/list/link texts that name a job title ("Senior Flutter Developer", "Barista – Clifton")."""
+    roles: list[str] = []
+    section = ""  # the nearest heading above, in document order
+    for node in tree.css(_ROLE_TAGS):
+        t = " ".join(node.text(separator=" ").split())
+        if node.tag in ("h1", "h2", "h3"):  # section headings; h4-h6 are usually card titles
+            section = t
+        if (_NOT_ROLES_SECTION.search(section) and node.tag not in ("h1", "h2")) or _in_perks_card(node):
+            continue
+        if 3 <= len(t) <= 80 and (title := _title(t)) and title.lower() not in {r.lower() for r in roles} and not _closed_card(node):
+            roles.append(title)
+    return roles
+
+
 def careers_signal(url: str, html: str) -> dict | None:
     tree = HTMLParser(html or "")
-    tree.strip_tags(["script", "style", "noscript", "template"])
+    tree.strip_tags(["script", "style", "noscript", "template", "nav", "header", "footer"])
     text = " ".join((tree.body or tree.root).text(separator=" ").split()) if (tree.body or tree.root) else ""
-    if not text or _NOT_HIRING.search(text) or not _HIRING.search(text):
+    if not text or _NOT_HIRING.search(text) or _CLOSED_PAGE.search(text) or not _HIRING.search(text):
         return None
-    return {"source": "site", "key": url, "summary": "Careers page says it is hiring", "observed_at": None,
-            "evidence_url": url, "data": {}}
+    roles = listed_roles(tree)
+    if not roles or (len(roles) == 1 and not _EXPLICIT.search(text)):
+        return None
+    shown = ", ".join(r[:60] for r in roles[:3])
+    return {"source": "site", "key": url, "summary": f"Careers page lists open roles: {shown}"[:255], "observed_at": None,
+            "evidence_url": url, "data": {"roles": roles[:10]}}
 
 
 def fetch_board(provider: str, slug: str, *, transport: httpx.BaseTransport | None = None) -> dict | None:

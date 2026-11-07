@@ -20,7 +20,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[IsReadOnly]
 #[Name('find_leads')]
-#[Description('Find leads (businesses) in this workspace, best score first. Optionally limit to one search, and filter by name/address text, tier, pipeline status, contactability (email, deliverable email, phone, website), a buying signal (hiring, new_listing, new_domain, site_changed, new_company, reviews, closed or any), website platform or minimum rating. Every lead has a url that opens it in LeadForge.')]
+#[Description('Find leads (businesses) in this workspace, best score first. Optionally limit to one search, and filter by text in the name, category or address (e.g. q="uniform"), tier, pipeline status, contactability (email, deliverable email, phone, website), a buying signal (hiring, new_listing, new_domain, site_changed, new_company, reviews, closed or any), website platform or minimum rating. Every lead has a url that opens it in LeadForge.')]
 class FindLeads extends Tool
 {
     use ChecksAccess;
@@ -71,7 +71,7 @@ class FindLeads extends Tool
     {
         return [
             'search_id' => $schema->integer()->description('Only leads found by this search (see list_searches). Omit for the whole workspace.'),
-            'q' => $schema->string()->max(100)->description('Text in the business name or address.'),
+            'q' => $schema->string()->max(100)->description('Text in the business name, category or address, e.g. "uniform".'),
             'tier' => $schema->array()->items($schema->string()->enum(LeadQuery::TIERS))->description('Score tiers to include.'),
             'status' => $schema->array()->items($schema->string()->enum(Business::STATUSES))->description('Pipeline statuses to include.'),
             'has_email' => $schema->boolean()->description('Has a published email that did not fail verification.'),

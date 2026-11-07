@@ -88,6 +88,17 @@ class LeadApiTest extends TestCase
         $this->assertArrayNotHasKey('registration', $api->getJson("/api/v1/searches/{$search->id}/leads")->json('data.0'));
     }
 
+    public function test_text_search_also_matches_the_category(): void
+    {
+        $owner = $this->makeUser('owner');
+        $search = $this->leadsSearchFor($owner);
+        $this->makeBusiness($search, ['name' => 'GM Chowdri and Sons', 'primary_category' => 'Uniform store', 'categories' => ['Uniform store']]);
+        $this->makeBusiness($search, ['name' => 'Colour Wave', 'primary_category' => 'Screen printing shop', 'categories' => ['Screen printing shop']]);
+
+        $this->actingAs($owner)->spa()->getJson("/api/v1/searches/{$search->id}/leads?q=uniform")->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'GM Chowdri and Sons');
+    }
+
     public function test_platform_filter_finds_shopify_stores(): void
     {
         $owner = $this->makeUser('owner');

@@ -87,8 +87,11 @@ final class LeadQuery
         }
         if (! empty($f['q'])) {
             $term = '%'.addcslashes(mb_strtolower($f['q']), '%_\\').'%';
+            // name, address or category ("uniform" finds "GM Chowdri and Sons", filed as Uniform store)
             $q->where(fn ($w) => $w->whereRaw('lower(businesses.name) LIKE ?', [$term])
-                ->orWhereRaw('lower(coalesce(businesses.address, \'\')) LIKE ?', [$term]));
+                ->orWhereRaw('lower(coalesce(businesses.address, \'\')) LIKE ?', [$term])
+                ->orWhereRaw('lower(coalesce(businesses.primary_category, \'\')) LIKE ?', [$term])
+                ->orWhereRaw('lower(businesses.categories::text) LIKE ?', [$term]));
         }
 
         $sort = $f['sort'] ?? '-score';

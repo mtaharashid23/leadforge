@@ -1,7 +1,7 @@
 """Browser-driven Maps search for one grid cell (spec §5.1, §5.4).
 
-Polite and honest by construction: one Playwright Chromium per engine, its own default UA (never
-spoofed, no stealth), images/fonts/media blocked, 1.5-4 s random wait between navigations, consent
+Polite and honest by construction: one Playwright Chromium per worker process (each engine = one
+browser context for its locale), its own default UA (never spoofed, no stealth), images/fonts/media blocked, 1.5-4 s random wait between navigations, consent
 answered with "Reject all". On any block signal the engine stops for good: the current and every
 later `search()` return `blocked=True` without navigating. Callers back off; nobody retries here.
 """
@@ -34,6 +34,35 @@ _BLOCKED_RESOURCES = frozenset({"image", "font", "media"})
 _REJECT_LABEL = re.compile(r"reject all|alle ablehnen|tout refuser|rechazar todo|rifiuta tutto", re.I)
 
 
+# Sync Playwright allows one running instance per thread: a second sync_playwright().start() (e.g. a UAE
+# engine after a Pakistan one) fails with "Sync API inside the asyncio loop". Engines share these.
+_shared_pw: Playwright | None = None
+_shared_browser: Browser | None = None
+
+
+def _browser(headless: bool) -> Browser:
+    global _shared_pw, _shared_browser
+    if _shared_browser is not None and _shared_browser.is_connected():
+        return _shared_browser
+    if _shared_pw is None:
+        _shared_pw = sync_playwright().start()
+    _shared_browser = _shared_pw.chromium.launch(headless=headless)
+    return _shared_browser
+
+
+def shutdown() -> None:
+    """Close the shared browser and Playwright (worker exit, or after the last engine is dropped)."""
+    global _shared_pw, _shared_browser
+    try:
+        if _shared_browser is not None:
+            _shared_browser.close()
+    except PlaywrightError:
+        pass
+    if _shared_pw is not None:
+        _shared_pw.stop()
+    _shared_pw = _shared_browser = None
+
+
 @dataclass
 class MapsResult:
     records: list[SourceRecord] = field(default_factory=list)
@@ -58,8 +87,6 @@ class MapsEngine:
         self._empty_streak = 0
         self._consent_handled = False
         self._last_nav: float | None = None
-        self._pw: Playwright | None = None
-        self._browser: Browser | None = None
         self._ctx: BrowserContext | None = None
 
     # ------------------------------------------------------------------ lifecycle
@@ -74,24 +101,20 @@ class MapsEngine:
     def start(self) -> None:
         if self._ctx is not None:
             return
-        self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=self.headless)
-        self._ctx = self._browser.new_context(
+        self._ctx = _browser(self.headless).new_context(
             locale=f"{self.hl}-{self.gl.upper()}",
             viewport={"width": 1280, "height": 720},
         )
         self._ctx.route("**/*", _route_filter)
 
     def close(self) -> None:
-        for closer in (self._ctx, self._browser):
-            try:
-                if closer is not None:
-                    closer.close()
-            except PlaywrightError:
-                pass
-        if self._pw is not None:
-            self._pw.stop()
-        self._pw = self._browser = self._ctx = None
+        """Close this engine's context; the shared browser stays for other locales (see shutdown())."""
+        try:
+            if self._ctx is not None:
+                self._ctx.close()
+        except PlaywrightError:
+            pass
+        self._ctx = None
 
     # ------------------------------------------------------------------ search
 

@@ -104,7 +104,7 @@ def test_enrich_site_records_hiring_signals_and_rescores(conn, workspace_id, mon
     run_once(conn, "w1")
 
     got = {(s["source"], s["summary"]) for s in signals.for_business(conn, bid)}
-    assert got == {("site", "Hiring: Digitizer"), ("site", "Careers page says it is hiring")}
+    assert got == {("site", "Hiring: Digitizer")}  # the careers page itself names no role in a list or heading
     b = conn.execute("SELECT score_breakdown FROM businesses WHERE id=%s", (bid,)).fetchone()
     assert b["score_breakdown"]["dims"]["timing"] == 5 and "Digitizer" in b["score_breakdown"]["reasons"]["timing"]
 

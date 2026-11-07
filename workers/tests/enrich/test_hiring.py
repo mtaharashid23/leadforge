@@ -42,9 +42,12 @@ def test_jobposting_becomes_a_dated_signal_and_expired_posts_are_ignored():
     assert found[0]["source"] == "site" and found[0]["evidence_url"] == "https://stitch.test/careers/operator"
 
 
-def test_careers_page_counts_only_when_it_says_it_is_hiring():
-    yes = hiring.careers_signal("https://stitch.test/careers", "<h1>Join our team</h1><p>We're hiring tailors. Apply now.</p>")
-    assert yes["summary"].startswith("Careers page") and yes["observed_at"] is None
+def test_careers_page_counts_only_when_it_lists_a_role():
+    yes = hiring.careers_signal("https://stitch.test/careers",
+                                "<h1>Join our team</h1><p>We're hiring. Apply now.</p><ul><li>Senior Tailor</li><li>Machine Operator – night shift</li></ul>")
+    assert yes["summary"] == "Careers page lists open roles: Senior Tailor, Machine Operator"
+    assert yes["observed_at"] is None and yes["data"]["roles"] == ["Senior Tailor", "Machine Operator"]
+    assert hiring.careers_signal("https://stitch.test/careers", "<h1>Join our team</h1><p>We're hiring tailors. Apply now.</p>") is None
     assert hiring.careers_signal("https://stitch.test/careers", "<p>There are no open positions at the moment.</p>") is None
     assert hiring.careers_signal("https://stitch.test/careers", "<p>Our history since 1990.</p>") is None
 
@@ -94,7 +97,7 @@ def test_crawler_opens_one_careers_page_beyond_the_contact_pages():
     assert r.careers is not None and r.careers[0] == "https://stitch.test/careers"
     assert "https://stitch.test/jobs" not in r.pages  # one careers page only
     kinds = {s["summary"] for s in hiring.from_crawl(r, now=datetime(2026, 11, 7, tzinfo=timezone.utc))}
-    assert kinds == {"Hiring: Embroidery machine operator", "Careers page says it is hiring"}
+    assert kinds == {"Hiring: Embroidery machine operator"}  # the page names no role in a list or heading
 
 
 def test_evidence_links_are_http_only_and_absolute():
@@ -146,3 +149,59 @@ def test_crawler_tries_at_most_two_careers_links():
 
     crawl.crawl_site("https://stitch.test/", "PK", transport=httpx.MockTransport(site), min_interval=0, sleep=lambda s: None)
     assert len(tried) <= 2
+
+
+def test_culture_form_and_elsewhere_pages_are_not_hiring():
+    """Gate check (2026-11-07): 10 of 16 sampled careers signals were pages like these."""
+    culture = ("<h1>Careers</h1><h2>Grow with us</h2><p>Join our team and be part of the family. Explore opportunities.</p>"
+               "<a href='/apply'>Apply now</a>")
+    form = "<h1>Join Our Team</h1><form><label>Name</label><label>CV</label><button>Apply</button></form>"
+    elsewhere = "<h1>Careers</h1><p>We are hiring! Our jobs are posted on LinkedIn.</p><ul><li>Developer</li></ul>"
+    nav_only = "<nav><a href='/team'>Team Member Portal</a></nav><p>Apply for a loyalty card.</p>"
+    for html in (culture, form, elsewhere, nav_only):
+        assert hiring.careers_signal("https://x.test/careers", html) is None, html
+
+
+def test_a_title_ends_with_the_role_and_one_role_needs_an_explicit_opening():
+    """Second gate pass (2026-11-07): page copy was read as roles."""
+    copy_not_roles = ["Crew-to-manager pathways", "Summer internships and placement years", "Internships and placements",
+                      "Please note that our graduate and apprentice roles for 2026", "Manchester Accountants",
+                      "Accountants for TV and Film", "Intern and co-op program (opens in a new tab)",
+                      "Step Up Courses for those aspiring to be General Managers or", "Stylist for all departments"]
+    for text in copy_not_roles:
+        assert hiring._title(text) is None, text
+    assert hiring._title("QA Specialist – Mobile Applications") == "QA Specialist"
+    assert hiring._title("Job Advertisement: Tax Manager (Private Client and Corporate") == "Tax Manager"
+    assert hiring._title("Cashier / FOH Front of House") == "Cashier"
+    assert hiring._title("Barista") == "Barista"
+
+    perks = "<h1>Careers</h1><p>Apply today.</p><h3>Perks</h3><ul><li>Fitness trainer</li><li>Free lunch</li></ul>"
+    assert hiring.careers_signal("https://x.test/careers", perks) is None  # one "role", no opening stated
+    one_open = "<h1>We're hiring</h1><ul><li>Senior Accountant</li></ul>"
+    assert hiring.careers_signal("https://x.test/careers", one_open)["data"]["roles"] == ["Senior Accountant"]
+    two = "<h1>Careers</h1><ul><li>Barista – Clifton</li><li>Kitchen Porter</li></ul><a>Apply</a>"
+    assert hiring.careers_signal("https://x.test/careers", two)["data"]["roles"] == ["Barista", "Kitchen Porter"]
+
+
+def test_closed_cards_closed_banners_benefits_and_fragments_are_not_openings():
+    """Third gate pass (2026-11-07): Centangle, Data X, Arbisoft, CodeCrab, Alhazen."""
+    cards = ("<h1>Careers</h1><p>Open positions</p>"
+             "<div><h3>QA Specialist – Mobile Applications</h3><a>Apply</a></div>"
+             "<div><h3>Senior Data Engineer</h3><span>No longer accepting applications</span></div>"
+             "<div><h3>AI Engineer</h3><span>No longer accepting applications</span></div>")
+    assert hiring.careers_signal("https://c.test/careers", cards)["data"]["roles"] == ["QA Specialist"]
+    banner = "<h1>Careers</h1><p>Summer Internships Closed</p><ul><li>Frontend Web Development Intern</li><li>Backend Developer Intern</li></ul><a>Apply</a>"
+    assert hiring.careers_signal("https://d.test/careers", banner) is None
+    perks = ("<h1>Careers</h1><p>We are hiring. Open positions on our job board.</p>"
+             "<h2>Our benefits</h2><ul><li>Fitness trainer</li><li>Health insurance</li></ul>")
+    assert hiring.careers_signal("https://a.test/careers", perks) is None
+    assert hiring._title("We Are Hiring Professional WordPress Developer") == "Professional WordPress Developer"
+    assert hiring._title("preferably as PHP Developer") is None
+
+
+def test_roles_inside_benefit_cards_are_perks():
+    """Live (Arbisoft): an h4 "Fitness trainer" in a benefitItemCard, after testimonial h4s, on a page saying "open positions"."""
+    page = ("<h1>Careers</h1><p>See open positions on our job board.</p>"
+            "<div class='testimonial'><h4>Syeda Aliha Ali</h4></div>"
+            "<div class='zvt-Ca_benefitItemCard'><h4>Fitness trainer</h4><p>Stay fit at work</p></div>")
+    assert hiring.careers_signal("https://a.test/careers", page) is None
