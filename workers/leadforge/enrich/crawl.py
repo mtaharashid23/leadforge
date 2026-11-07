@@ -143,7 +143,7 @@ def crawl_site(
                                     ttfb_ms=ttfb_ms, page_bytes=len(raw))
                 except _Fail:
                     raise
-                except (httpx.HTTPError, ValueError):
+                except (httpx.HTTPError, httpx.InvalidURL, ValueError):  # InvalidURL is not an HTTPError
                     raise _Fail("unreachable")
                 return current, raw.decode(enc, errors="replace"), code
             raise _Fail("unreachable")  # redirect loop / too many hops

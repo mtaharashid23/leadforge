@@ -380,3 +380,14 @@ def test_osm_goes_first_when_our_own_server_covers_the_area(monkeypatch):
     assert orch.osm_priority(24.86, 67.01) == orch.PRIORITY_OSM
     monkeypatch.setattr(orch.regions, "own_server_covers", lambda lat, lng: False)
     assert orch.osm_priority(39.78, -100.45) == orch.PRIORITY_OSM_PUBLIC
+
+
+def test_progress_says_it_is_waiting_for_public_osm_when_only_that_is_left(conn, leads_search):
+    """Live (Austin): every site was checked but the screen kept saying "Searching sources" while the
+    slow public OSM servers (run last outside our regions) were still being asked."""
+    from leadforge.runner import searches
+    run_once(conn, "w1")
+    conn.execute("UPDATE worker_jobs SET status='done' WHERE search_id=%s AND type <> 'osm.area'", (leads_search,))
+    searches.refresh_progress(conn, leads_search)
+    msg = conn.execute("SELECT progress->>'message' AS m FROM searches WHERE id=%s", (leads_search,)).fetchone()["m"]
+    assert msg.startswith("Asking OpenStreetMap")

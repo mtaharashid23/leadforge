@@ -90,7 +90,7 @@ def fetch_board(provider: str, slug: str, *, transport: httpx.BaseTransport | No
         if resp.status_code != 200:
             return None
         body = resp.json()
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         return None
     if provider == "lever":
         jobs = [(j.get("text"), _date(j.get("createdAt")), j.get("hostedUrl")) for j in body if isinstance(j, dict)] if isinstance(body, list) else []

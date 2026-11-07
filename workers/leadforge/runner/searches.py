@@ -31,6 +31,7 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
              count(*) AS total,
              count(*) FILTER (WHERE status IN ('done','dead','failed')) AS done,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(disc)s)) AS discovering,
+             count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(disc)s) AND type <> 'osm.area') AS discovering_not_osm,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(enr)s)) AS enriching,
              count(*) FILTER (WHERE status IN ('queued','running') AND type = ANY(%(post)s || ARRAY['coverage.boost'])) AS deduping
            FROM worker_jobs WHERE search_id = %(id)s""",
@@ -49,8 +50,11 @@ def refresh_progress(conn: psycopg.Connection, search_id: int) -> None:
     blocked = conn.execute("SELECT count(*) AS n FROM grid_cells WHERE search_id = %s AND status = 'blocked'", (search_id,)).fetchone()["n"]
     stage = ("discovering" if stats["discovering"] else "enriching" if stats["enriching"]
              else "deduping" if stats["deduping"] else "done")
+    # Outside our own Overpass regions OSM runs last on slow public servers; say so instead of "searching".
+    only_osm = stats["discovering"] and not stats["discovering_not_osm"] and not stats["enriching"]
     message = {
-        "discovering": f"Searching sources · {leads['found']} businesses so far",
+        "discovering": (f"Asking OpenStreetMap (public servers, can be slow) · {leads['found']} businesses found"
+                        if only_osm else f"Searching sources · {leads['found']} businesses so far"),
         "enriching": f"Checking websites · {leads['sites_checked']}/{leads['websites']}",
         "deduping": f"Finishing up · merging duplicates and measuring coverage for {leads['found']} businesses",
         "done": f"{leads['found']} businesses · {leads['with_email']} with email",

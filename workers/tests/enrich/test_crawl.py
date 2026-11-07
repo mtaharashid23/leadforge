@@ -160,3 +160,21 @@ def test_politeness_sleep_between_requests_to_same_host():
         monotonic=lambda: t[0],
     )
     assert sleeps and all(0 < s <= 1.0 for s in sleeps)
+
+
+def test_a_malformed_link_skips_that_page_instead_of_failing_the_job():
+    """Live (Austin): httpx raised InvalidURL for one odd contact link; the exception was not caught,
+    the job died after 5 attempts and the lead was never enriched."""
+    def h(req):
+        p = req.url.path
+        if p == "/robots.txt":
+            return httpx.Response(404)
+        if p == "/":
+            return httpx.Response(200, headers=HTML, text='<a href="/contact">Contact</a><a href="/about">About</a><p>hi@acme.test</p>')
+        if p == "/contact":
+            raise httpx.InvalidURL("For absolute URLs, path must be empty or begin with '/'")
+        return httpx.Response(200, headers=HTML, text="<p>team@acme.test</p>")
+
+    r = run(h)
+    assert r.status == "ok" and "https://acme.test/about" in r.pages
+    assert {"hi@acme.test", "team@acme.test"} <= r.extracted.emails
